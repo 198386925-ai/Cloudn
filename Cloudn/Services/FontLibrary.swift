@@ -299,6 +299,28 @@ extension FontLibrary {
         return base
     }
 
+    /// 按文字样式取系统字体（CoreText 直接取，不调 UIFont.preferredFont——它已被交换，调了会递归）。
+    /// size 传 0 取该样式的默认字号；再由调用方用 UIFontMetrics 按 Dynamic Type 缩放。
+    static func systemFontForTextStyle(_ style: UIFont.TextStyle) -> UIFont {
+        let uiType: CTFontUIFontType
+        switch style {
+        case .largeTitle: uiType = .largeTitle
+        case .title1: uiType = .title1
+        case .title2: uiType = .title2
+        case .title3: uiType = .title3
+        case .headline: uiType = .headline
+        case .subheadline: uiType = .subhead
+        case .callout: uiType = .callout
+        case .footnote: uiType = .footnote
+        case .caption1: uiType = .caption1
+        case .caption2: uiType = .caption2
+        default: uiType = .body
+        }
+        let ct = CTFontCreateUIFontForLanguage(uiType, 0, nil)
+            ?? CTFontCreateWithName("Helvetica" as CFString, 17, nil)
+        return ct as UIFont
+    }
+
     /// 安装全局字体替换：把 UIFont 的系统字体方法换成自定义字体。
     /// 这样全 App 所有用 .font(.body/.footnote/.caption/.headline/...) 的 Text 都走自定义字体，
     /// 不用逐处改 251 处调用。衬线标题（.custom("NotoSerifSC-...")）和等宽字体
@@ -319,44 +341,39 @@ extension FontLibrary {
         swap(Selector("preferredFontForTextStyle:"), Selector("cloudn_preferredFontForTextStyle:"))
         swap(Selector("preferredFontForTextStyle:compatibleWithTraitCollection:"),
              Selector("cloudn_preferredFontForTextStyle:compatibleWithTraitCollection:"))
-        swap(Selector("systemFontOfSize:weight:design:"),
-             Selector("cloudn_systemFontOfSize:weight:design:"))
+        // 注意：systemFont(ofSize:weight:design:) 不交换——它管衬线/等宽等设计，
+        // 原实现保留设计才是对的；且替换方法里调回自己会无限递归（已闪退实证）。
     }
 }
 
-/// UIFont 的替换实现（方法交换后，这些方法名指向原始实现，原始方法名指向这里；
-/// 替换方法里再调一次同名方法，就是调原始实现，不是递归）。
+/// UIFont 的替换实现。关键：替换方法里绝不能再调同名方法（方法交换后同名即自己，
+/// 会无限递归、栈溢出闪退——2026-12-02 05:35 实证）。原实现一律用 CoreText 直接取系统字体。
 private extension UIFont {
     @objc static func cloudn_systemFont(ofSize size: CGFloat, weight: UIFont.Weight) -> UIFont {
         if let custom = FontLibrary.shared.customUIFont(size: size, weight: weight) { return custom }
-        return cloudn_systemFont(ofSize: size, weight: weight)
+        return FontLibrary.systemLatinBase(size: size, weight: weight) as UIFont
     }
 
     @objc static func cloudn_boldSystemFont(ofSize size: CGFloat) -> UIFont {
         if let custom = FontLibrary.shared.customUIFont(size: size, weight: .bold) { return custom }
-        return cloudn_boldSystemFont(ofSize: size)
+        return FontLibrary.systemLatinBase(size: size, weight: .bold) as UIFont
     }
 
     @objc static func cloudn_preferredFont(forTextStyle style: UIFont.TextStyle) -> UIFont {
-        let system = cloudn_preferredFont(forTextStyle: style)
-        if let custom = FontLibrary.shared.customUIFont(size: system.pointSize, weight: system.traitWeight) { return custom }
-        return system
+        let system = FontLibrary.systemFontForTextStyle(style)
+        if let custom = FontLibrary.shared.customUIFont(size: system.pointSize, weight: system.traitWeight) {
+            return UIFontMetrics(forTextStyle: style).scaledFont(for: custom)
+        }
+        return UIFontMetrics(forTextStyle: style).scaledFont(for: system)
     }
 
     @objc static func cloudn_preferredFont(forTextStyle style: UIFont.TextStyle,
                                             compatibleWith traitCollection: UITraitCollection?) -> UIFont {
-        let system = cloudn_preferredFont(forTextStyle: style, compatibleWith: traitCollection)
-        if let custom = FontLibrary.shared.customUIFont(size: system.pointSize, weight: system.traitWeight) { return custom }
-        return system
-    }
-
-    @objc static func cloudn_systemFont(ofSize size: CGFloat, weight: UIFont.Weight,
-                                         design: UIFontDescriptor.SystemDesign) -> UIFont {
-        // 等宽 / 衬线 / 圆体设计保持原样（链接、提取码、哈希这类照抄字符串要等宽）
-        if design == .default, let custom = FontLibrary.shared.customUIFont(size: size, weight: weight) {
-            return custom
+        let system = FontLibrary.systemFontForTextStyle(style)
+        if let custom = FontLibrary.shared.customUIFont(size: system.pointSize, weight: system.traitWeight) {
+            return UIFontMetrics(forTextStyle: style).scaledFont(for: custom, compatibleWith: traitCollection)
         }
-        return cloudn_systemFont(ofSize: size, weight: weight, design: design)
+        return UIFontMetrics(forTextStyle: style).scaledFont(for: system, compatibleWith: traitCollection)
     }
 
     /// 从字体描述符的 traits 里读粗细（headline 默认 semibold 等，靠这个保留）
