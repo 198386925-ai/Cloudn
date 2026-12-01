@@ -292,7 +292,7 @@ extension FontLibrary {
             ?? CTFontCreateWithName("Helvetica" as CFString, size, nil)
         if weight == .bold || weight == .heavy || weight == .black {
             let descriptor = CTFontCopyFontDescriptor(base)
-            if let boldDescriptor = CTFontDescriptorCreateCopyWithSymbolicTraits(descriptor, .bold, .bold) {
+            if let boldDescriptor = CTFontDescriptorCreateCopyWithSymbolicTraits(descriptor, .traitBold, .traitBold) {
                 base = CTFontCreateWithFontDescriptor(boldDescriptor, size, nil)
             }
         }
