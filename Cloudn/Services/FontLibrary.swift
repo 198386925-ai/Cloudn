@@ -238,6 +238,15 @@ final class FontLibrary {
 
     // MARK: - 拉丁 / 中文 级联（照 LUIYo 的 FontLibrary.cascade）
 
+    static let chineseCharacters: CharacterSet = {
+        var result = CharacterSet()
+        for range in [0x2E80...0x303F, 0x3100...0x312F, 0x31A0...0x31EF, 0x3400...0x4DBF, 0x4E00...0x9FFF,
+                      0xF900...0xFAFF, 0xFF01...0xFF60, 0xFFE0...0xFFE6, 0x20000...0x323AF] {
+            result.insert(charactersIn: UnicodeScalar(range.lowerBound)!...UnicodeScalar(range.upperBound)!)
+        }
+        return result
+    }()
+
     static func cascade(latin: CTFont, chinese: CTFont) -> CTFont {
         let latinCharacters = (CTFontCopyCharacterSet(latin) as CharacterSet).subtracting(chineseCharacters)
         let chineseSet = (CTFontCopyCharacterSet(chinese) as CharacterSet).intersection(chineseCharacters)
@@ -270,15 +279,24 @@ extension FontLibrary {
         if let latin { return latin as UIFont }
         if let chinese {
             // 只有中文：用系统字体做拉丁底（CoreText 直接取，不走 UIFont.systemFont 防递归）
-            let base: CTFont
-            switch weight {
-            case .bold, .heavy, .black: base = CTFontCreateUIFontForLanguage(.systemBold, size, nil)
-            case .semibold: base = CTFontCreateUIFontForLanguage(.emphasizedSystem, size, nil)
-            default: base = CTFontCreateUIFontForLanguage(.system, size, nil)
-            }
-            return Self.cascade(latin: base, chinese: chinese) as UIFont
+            return Self.cascade(latin: Self.systemLatinBase(size: size, weight: weight), chinese: chinese) as UIFont
         }
         return nil
+    }
+
+    /// 系统拉丁底字体（CoreText 直接取，不走 UIFont.systemFont 防递归）。
+    /// CTFontCreateUIFontForLanguage 返回可选，取不到时退 Helvetica；粗体用 traits 加粗。
+    static func systemLatinBase(size: CGFloat, weight: UIFont.Weight) -> CTFont {
+        let uiType: CTFontUIFontType = (weight == .semibold) ? .emphasizedSystem : .system
+        var base = CTFontCreateUIFontForLanguage(uiType, size, nil)
+            ?? CTFontCreateWithName("Helvetica" as CFString, size, nil)
+        if weight == .bold || weight == .heavy || weight == .black {
+            let descriptor = CTFontCopyFontDescriptor(base)
+            if let boldDescriptor = CTFontDescriptorCreateCopyWithSymbolicTraits(descriptor, .bold, .bold) {
+                base = CTFontCreateWithFontDescriptor(boldDescriptor, size, nil)
+            }
+        }
+        return base
     }
 
     /// 安装全局字体替换：把 UIFont 的系统字体方法换成自定义字体。
