@@ -299,26 +299,22 @@ extension FontLibrary {
         return base
     }
 
-    /// 按文字样式取系统字体（CoreText 直接取，不调 UIFont.preferredFont——它已被交换，调了会递归）。
-    /// size 传 0 取该样式的默认字号；再由调用方用 UIFontMetrics 按 Dynamic Type 缩放。
-    static func systemFontForTextStyle(_ style: UIFont.TextStyle) -> UIFont {
-        let uiType: CTFontUIFontType
+    /// 某文字样式的基础字号与字重（iOS 标准值；Dynamic Type 缩放由 UIFontMetrics 做）。
+    /// 不调 UIFont.preferredFont（已交换，会递归）；CTFontUIFontType 也没有这些样式的成员。
+    static func baseSizeAndWeight(for style: UIFont.TextStyle) -> (size: CGFloat, weight: UIFont.Weight) {
         switch style {
-        case .largeTitle: uiType = .largeTitle
-        case .title1: uiType = .title1
-        case .title2: uiType = .title2
-        case .title3: uiType = .title3
-        case .headline: uiType = .headline
-        case .subheadline: uiType = .subhead
-        case .callout: uiType = .callout
-        case .footnote: uiType = .footnote
-        case .caption1: uiType = .caption1
-        case .caption2: uiType = .caption2
-        default: uiType = .body
+        case .largeTitle: return (34, .regular)
+        case .title1: return (28, .regular)
+        case .title2: return (22, .regular)
+        case .title3: return (20, .regular)
+        case .headline: return (17, .semibold)
+        case .callout: return (16, .regular)
+        case .subheadline: return (15, .regular)
+        case .footnote: return (13, .regular)
+        case .caption1: return (12, .regular)
+        case .caption2: return (11, .regular)
+        default: return (17, .regular) // .body
         }
-        let ct = CTFontCreateUIFontForLanguage(uiType, 0, nil)
-            ?? CTFontCreateWithName("Helvetica" as CFString, 17, nil)
-        return ct as UIFont
     }
 
     /// 安装全局字体替换：把 UIFont 的系统字体方法换成自定义字体。
@@ -360,20 +356,20 @@ private extension UIFont {
     }
 
     @objc static func cloudn_preferredFont(forTextStyle style: UIFont.TextStyle) -> UIFont {
-        let system = FontLibrary.systemFontForTextStyle(style)
-        if let custom = FontLibrary.shared.customUIFont(size: system.pointSize, weight: system.traitWeight) {
+        let (size, weight) = FontLibrary.baseSizeAndWeight(for: style)
+        if let custom = FontLibrary.shared.customUIFont(size: size, weight: weight) {
             return UIFontMetrics(forTextStyle: style).scaledFont(for: custom)
         }
-        return UIFontMetrics(forTextStyle: style).scaledFont(for: system)
+        return UIFontMetrics(forTextStyle: style).scaledFont(for: FontLibrary.systemLatinBase(size: size, weight: weight) as UIFont)
     }
 
     @objc static func cloudn_preferredFont(forTextStyle style: UIFont.TextStyle,
                                             compatibleWith traitCollection: UITraitCollection?) -> UIFont {
-        let system = FontLibrary.systemFontForTextStyle(style)
-        if let custom = FontLibrary.shared.customUIFont(size: system.pointSize, weight: system.traitWeight) {
+        let (size, weight) = FontLibrary.baseSizeAndWeight(for: style)
+        if let custom = FontLibrary.shared.customUIFont(size: size, weight: weight) {
             return UIFontMetrics(forTextStyle: style).scaledFont(for: custom, compatibleWith: traitCollection)
         }
-        return UIFontMetrics(forTextStyle: style).scaledFont(for: system, compatibleWith: traitCollection)
+        return UIFontMetrics(forTextStyle: style).scaledFont(for: FontLibrary.systemLatinBase(size: size, weight: weight) as UIFont, compatibleWith: traitCollection)
     }
 
     /// 从字体描述符的 traits 里读粗细（headline 默认 semibold 等，靠这个保留）
