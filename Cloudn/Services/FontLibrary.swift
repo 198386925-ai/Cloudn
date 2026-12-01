@@ -1,0 +1,253 @@
+// Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
+import CoreText
+import CryptoKit
+import Foundation
+import Observation
+import SwiftUI
+import UIKit
+
+/// 一面用户导入的字体（TTC 一个文件多个面）
+struct ImportedFont: Identifiable, Equatable {
+    let id: String
+    let fileKey: String
+    let name: String
+    let postScriptName: String
+    let coversLatin: Bool
+    let coversChinese: Bool
+    let fileURL: URL
+    let sizeBytes: Int
+}
+
+/// 字体库（只存用户导入的字体，不带内置候选字体）：
+/// 拉丁、中文各选一个面，级联后拉丁字形走拉丁面、CJK 字形走中文面。
+/// 选择存在 UserDefaults（cloudn.font.*），文件存在 Application Support 下 CloudnFonts/Imported。
+/// 做法照 LUIYo 的 FontLibrary（拉丁 / 中文分选 + CTFont 级联）。
+@Observable
+final class FontLibrary {
+    // MARK: - 注册 / 取面
+
+    private var registeredFiles: Set<String> = []
+
+    private func registerFile(_ url: URL) {
+        let key = url.path
+        if registeredFiles.contains(key) { return }
+        registeredFiles.insert(key)
+        CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+    }
+
+    private func descriptors(for url: URL) -> [CTFontDescriptor] {
+        (CTFontManagerCreateFontDescriptorsFromURL(url as CFURL) as? [CTFontDescriptor]) ?? []
+    }
+
+    // MARK: - 导入的字体
+
+    private(set) var imported: [ImportedFont] = []
+
+    var importedDirectory: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        return base.appendingPathComponent("CloudnFonts/Imported", isDirectory: true)
+    }
+
+    /// 启动时恢复：注册已导入的字体文件，列出所有面
+    func loadImported() {
+        imported = []
+        let dir = importedDirectory
+        guard let files = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) else { return }
+        for url in files.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
+            imported.append(contentsOf: entries(forFile: url))
+        }
+    }
+
+    private func entries(forFile url: URL) -> [ImportedFont] {
+        registerFile(url)
+        let fileKey = url.deletingPathExtension().lastPathComponent
+        let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int) ?? 0
+        return descriptors(for: url).enumerated().map { index, descriptor in
+            let psName = (CTFontDescriptorCopyAttribute(descriptor, kCTFontNameAttribute) as? String) ?? fileKey
+            let fullName = (CTFontDescriptorCopyAttribute(descriptor, kCTFontDisplayNameAttribute) as? String) ?? psName
+            let ct = CTFontCreateWithFontDescriptor(descriptor, 10, nil)
+            let charset = CTFontCopyCharacterSet(ct) as CharacterSet
+            let latin = charset.contains(UnicodeScalar(0x41)!) && charset.contains(UnicodeScalar(0x61)!)
+            let chinese = charset.contains(UnicodeScalar(0x4E2D)!)
+            return ImportedFont(id: fileKey + ":" + String(index), fileKey: fileKey, name: fullName,
+                                postScriptName: psName, coversLatin: latin, coversChinese: chinese,
+                                fileURL: url, sizeBytes: size)
+        }
+    }
+
+    /// 把字体文件导入库里（文件损坏、超过 64MB 返回 nil）。返回建出来的面。
+    @discardableResult
+    func importFont(data: Data, filename: String) -> [ImportedFont]? {
+        guard data.count > 0, data.count <= 64 * 1024 * 1024 else { return nil }
+        guard !descriptorsFromData(data).isEmpty else { return nil }
+        let digest = SHA256.hash(data: data)
+        let fileKey = digest.map { String(format: "%02x", $0) }.joined().prefix(16)
+        let ext = (filename as NSString).pathExtension.isEmpty ? "ttf" : (filename as NSString).pathExtension
+        let dir = importedDirectory
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent(String(fileKey) + "." + ext)
+        if !FileManager.default.fileExists(atPath: url.path) {
+            try? data.write(to: url, options: .atomic)
+        }
+        let faces = entries(forFile: url)
+        if !faces.isEmpty {
+            imported.removeAll { $0.fileKey == String(fileKey) }
+            imported.append(contentsOf: faces)
+        }
+        return faces.isEmpty ? nil : faces
+    }
+
+    private func descriptorsFromData(_ data: Data) -> [CTFontDescriptor] {
+        (CTFontManagerCreateFontDescriptorsFromData(data as CFData) as? [CTFontDescriptor]) ?? []
+    }
+
+    func deleteImported(fileKey: String) {
+        let urls = Set(imported.filter { $0.fileKey == fileKey }.map { $0.fileURL })
+        imported.removeAll { $0.fileKey == fileKey }
+        for url in urls { try? FileManager.default.removeItem(at: url) }
+        // 指向已删面的选择回落到系统默认
+        for chinese in [false, true] {
+            let value = selection(chinese: chinese)
+            if value.hasPrefix("imp:") {
+                let id = String(value.dropFirst(4))
+                if !imported.contains(where: { $0.id == id }) {
+                    setSelection(chinese: chinese, value: "system")
+                }
+            }
+        }
+    }
+
+    func clearAllImported() {
+        let keys = Set(imported.map { $0.fileKey })
+        for key in keys { deleteImported(fileKey: key) }
+    }
+
+    var importedTotalBytes: Int {
+        var seen: Set<String> = []
+        var total = 0
+        for face in imported where !seen.contains(face.fileKey) {
+            seen.insert(face.fileKey)
+            total += face.sizeBytes
+        }
+        return total
+    }
+
+    // MARK: - 选择（拉丁一个 + 中文一个）与总开关
+
+    private(set) var latinSelection: String = UserDefaults.standard.string(forKey: "cloudn.font.latin") ?? "system"
+    private(set) var chineseSelection: String = UserDefaults.standard.string(forKey: "cloudn.font.chinese") ?? "system"
+    /// 总开关（默认关）：关了全 App 用系统字体
+    private(set) var isEnabled: Bool = UserDefaults.standard.bool(forKey: "cloudn.font.enabled")
+
+    func selection(chinese: Bool) -> String {
+        chinese ? chineseSelection : latinSelection
+    }
+
+    func setSelection(chinese: Bool, value: String) {
+        if chinese {
+            chineseSelection = value
+            UserDefaults.standard.set(value, forKey: "cloudn.font.chinese")
+        } else {
+            latinSelection = value
+            UserDefaults.standard.set(value, forKey: "cloudn.font.latin")
+        }
+    }
+
+    func setEnabled(_ enabled: Bool) {
+        isEnabled = enabled
+        UserDefaults.standard.set(enabled, forKey: "cloudn.font.enabled")
+    }
+
+    /// 两边都回系统默认
+    func resetAllSelections() {
+        setSelection(chinese: false, value: "system")
+        setSelection(chinese: true, value: "system")
+    }
+
+    /// 设置页副标题：没选显示"系统默认"，否则"拉丁：XX / 中文：XX"
+    func summary() -> String {
+        if latinSelection == "system" && chineseSelection == "system" { return "系统默认" }
+        let latin = displayName(forSelection: latinSelection) ?? "系统默认"
+        let chinese = displayName(forSelection: chineseSelection) ?? "系统默认"
+        return "拉丁：\(latin) / 中文：\(chinese)"
+    }
+
+    func displayName(forSelection value: String) -> String? {
+        if value == "system" { return nil }
+        if value.hasPrefix("imp:") {
+            let id = String(value.dropFirst(4))
+            return imported.first { $0.id == id }?.name
+        }
+        return nil
+    }
+
+    // MARK: - 取字体
+
+    private func face(forSelection value: String, size: CGFloat) -> CTFont? {
+        if value.hasPrefix("imp:") {
+            let id = String(value.dropFirst(4))
+            guard let face = imported.first(where: { $0.id == id }) else { return nil }
+            registerFile(face.fileURL)
+            let all = descriptors(for: face.fileURL)
+            let index = Int(id.split(separator: ":").last.map(String.init) ?? "0") ?? 0
+            guard all.indices.contains(index) else { return nil }
+            return CTFontCreateWithFontDescriptor(all[index], size, nil)
+        }
+        return nil
+    }
+
+    /// 当前选中的字体（不看总开关，供预览用）：两边都是系统默认时返回 nil
+    func currentFont(size: CGFloat, weight: UIFont.Weight = .regular, italic: Bool = false) -> UIFont? {
+        let latin = face(forSelection: latinSelection, size: size)
+        let chinese = face(forSelection: chineseSelection, size: size)
+        if latin == nil && chinese == nil { return nil }
+        if let latin, chinese == nil { return latin as UIFont }
+        if let chinese, latin == nil {
+            let base = UIFont.systemFont(ofSize: size, weight: weight) as CTFont
+            return Self.cascade(latin: base, chinese: chinese) as UIFont
+        }
+        if let latin, let chinese { return Self.cascade(latin: latin, chinese: chinese) as UIFont }
+        return nil
+    }
+
+    /// 应用到全 App 的正文字体（只影响没显式指定 .font 的 Text；衬线标题不受影响）。
+    /// 总开关关了、或两边都是系统默认时返回 nil（用系统字体）。
+    func bodyFont(for typeSize: DynamicTypeSize) -> Font? {
+        // typeSize 只用来让调用方订阅字号变化：字号变化时 RootView 重新求值，
+        // 实际缩放由 UIFontMetrics 按当前特征取
+        _ = typeSize
+        guard isEnabled else { return nil }
+        let size = UIFontMetrics(forTextStyle: .body).scaledValue(for: 17)
+        guard let uiFont = currentFont(size: size) else { return nil }
+        return Font(uiFont)
+    }
+
+    /// 一行里预览某个面用的字体
+    func previewFont(imported face: ImportedFont, size: CGFloat) -> UIFont? {
+        UIFont(name: face.postScriptName, size: size)
+    }
+
+    // MARK: - 拉丁 / 中文 级联（照 LUIYo 的 FontLibrary.cascade）
+
+    static let chineseCharacters: CharacterSet = {
+        var result = CharacterSet()
+        for range in [0x2E80...0x303F, 0x3100...0x312F, 0x31A0...0x31EF, 0x3400...0x4DBF, 0x4E00...0x9FFF,
+                      0xF900...0xFAFF, 0xFF01...0xFF60, 0xFFE0...0xFFE6, 0x20000...0x323AF] {
+            result.insert(charactersIn: UnicodeScalar(range.lowerBound)!...UnicodeScalar(range.upperBound)!)
+        }
+        return result
+    }()
+
+    static func cascade(latin: CTFont, chinese: CTFont) -> CTFont {
+        let latinCharacters = (CTFontCopyCharacterSet(latin) as CharacterSet).subtracting(chineseCharacters)
+        let chineseSet = (CTFontCopyCharacterSet(chinese) as CharacterSet).intersection(chineseCharacters)
+        let chineseDescriptor = CTFontDescriptorCreateCopyWithAttributes(
+            CTFontCopyFontDescriptor(chinese),
+            [kCTFontCharacterSetAttribute: chineseSet as CFCharacterSet] as CFDictionary)
+        let descriptor = CTFontDescriptorCreateCopyWithAttributes(
+            CTFontCopyFontDescriptor(latin),
+            [kCTFontCharacterSetAttribute: latinCharacters as CFCharacterSet,
+             kCTFontCascadeListAttribute: [chineseDescriptor]] as CFDictionary)
+        return CTFontCreateCopyWithAttributes(latin, 0.0, nil, descriptor)
+    }
+}

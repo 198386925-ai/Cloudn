@@ -41,9 +41,11 @@ struct CloudnApp: App {
 
 struct RootView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         AppTabView { ResolveView() } me: { AccountsView() }
+        .environment(\.font, model.fonts.bodyFont(for: typeSize))
         .acceptsLinkDrop()
         .background(Color.paper)
         .background(WindowSceneReader { ToastWindowPresenter.shared.install(in: $0, model: model) })
@@ -73,6 +75,8 @@ struct AppTabView<Resolve: View, Me: View>: View {
                 Tab(value: AppTab.resolve) { resolve } label: { resolveLabel }
                 Tab(value: AppTab.downloads) { DownloadsView() } label: { downloadsLabel }
                     .badge(model.downloads.activeCount)
+                Tab(value: AppTab.upload) { UploadView() } label: { uploadLabel }
+                    .badge(model.uploads.activeCount)
                 Tab(value: AppTab.me) { me } label: { meLabel }
             }
             .tabViewStyle(.sidebarAdaptable)
@@ -85,6 +89,10 @@ struct AppTabView<Resolve: View, Me: View>: View {
                     .tabItem { downloadsLabel }
                     .badge(model.downloads.activeCount)
                     .tag(AppTab.downloads)
+                UploadView()
+                    .tabItem { uploadLabel }
+                    .badge(model.uploads.activeCount)
+                    .tag(AppTab.upload)
                 me
                     .tabItem { meLabel }
                     .tag(AppTab.me)
@@ -94,6 +102,7 @@ struct AppTabView<Resolve: View, Me: View>: View {
 
     private var resolveLabel: some View { Label { Text("解析") } icon: { Image(icon: .link) } }
     private var downloadsLabel: some View { Label { Text("下载") } icon: { Image(icon: .download) } }
+    private var uploadLabel: some View { Label { Text("上传") } icon: { Image(icon: .arrowUp) } }
     private var meLabel: some View { Label { Text("我的") } icon: { Image(icon: .user) } }
 }
 

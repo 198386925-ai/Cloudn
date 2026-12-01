@@ -78,6 +78,13 @@ struct SettingsView: View {
                         .pickerStyle(.segmented)
                         AccentPicker()
                         PlatformIconStylePicker()
+                        NavigationLink {
+                            FontSettingsView()
+                        } label: {
+                            LabeledContent("自定义字体") {
+                                Text(app.fonts.summary()).foregroundStyle(Color.ink2)
+                            }
+                        }
                         Button { showingLayout = true } label: {
                             HStack {
                                 Text("「我的」页排序与显示").foregroundStyle(Color.ink)
@@ -410,7 +417,7 @@ struct AboutView: View {
                         .frame(width: 96, height: 96)
                         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                         .overlay { RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color.hairline, lineWidth: 1) }
-                    Text("Cloudn").font(.pageTitle).foregroundStyle(Color.ink)
+                    Text("忧云备份").font(.pageTitle).foregroundStyle(Color.ink)
                     Text("版本 \(version)").font(.figures).foregroundStyle(Color.ink3)
                     Text("粘贴分享链接，浏览并高速下载网盘文件与短视频。")
                         .font(.subheadline)

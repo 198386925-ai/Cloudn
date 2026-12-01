@@ -5,7 +5,7 @@ import Observation
 import SwiftUI
 import UIKit
 
-enum AppTab: Hashable { case resolve, downloads, me }
+enum AppTab: Hashable { case resolve, downloads, upload, me }
 
 struct Toast: Identifiable, Equatable {
     let id = UUID()
@@ -25,6 +25,7 @@ final class AppModel {
     let bookmarks: BookmarkStore
     let downloads: DownloadStore
     let uploads: UploadStore
+    let fonts: FontLibrary
     let torrents: TorrentFetchStore
     @ObservationIgnored let resolvers: ShareResolvers
     @ObservationIgnored let videoService: VideoParseService
@@ -70,6 +71,8 @@ final class AppModel {
         Log.configure(file: support.appendingPathComponent("logs/cloudn.log"))
         settings = AppSettings()
         accounts = AccountStore()
+        fonts = FontLibrary()
+        fonts.loadImported()
         #if DEBUG
         // 截图模式：演示账号已读进内存，从钥匙串删掉（正常启动时无操作）
         if demo != nil { ScreenshotMode.accountsLoaded() }
