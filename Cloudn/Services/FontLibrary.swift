@@ -238,14 +238,19 @@ final class FontLibrary {
 
     // MARK: - 拉丁 / 中文 级联（照 LUIYo 的 FontLibrary.cascade）
 
-    static let chineseCharacters: CharacterSet = {
-        var result = CharacterSet()
-        for range in [0x2E80...0x303F, 0x3100...0x312F, 0x31A0...0x31EF, 0x3400...0x4DBF, 0x4E00...0x9FFF,
-                      0xF900...0xFAFF, 0xFF01...0xFF60, 0xFFE0...0xFFE6, 0x20000...0x323AF] {
-            result.insert(charactersIn: UnicodeScalar(range.lowerBound)!...UnicodeScalar(range.upperBound)!)
-        }
-        return result
-    }()
+    static func cascade(latin: CTFont, chinese: CTFont) -> CTFont {
+        let latinCharacters = (CTFontCopyCharacterSet(latin) as CharacterSet).subtracting(chineseCharacters)
+        let chineseSet = (CTFontCopyCharacterSet(chinese) as CharacterSet).intersection(chineseCharacters)
+        let chineseDescriptor = CTFontDescriptorCreateCopyWithAttributes(
+            CTFontCopyFontDescriptor(chinese),
+            [kCTFontCharacterSetAttribute: chineseSet as CFCharacterSet] as CFDictionary)
+        let descriptor = CTFontDescriptorCreateCopyWithAttributes(
+            CTFontCopyFontDescriptor(latin),
+            [kCTFontCharacterSetAttribute: latinCharacters as CFCharacterSet,
+             kCTFontCascadeListAttribute: [chineseDescriptor]] as CFDictionary)
+        return CTFontCreateCopyWithAttributes(latin, 0.0, nil, descriptor)
+    }
+}
 
 // MARK: - 全局字体替换（让自定义字体在全 App 生效）
 
