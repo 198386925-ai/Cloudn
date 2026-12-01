@@ -45,6 +45,9 @@ struct RootView: View {
 
     var body: some View {
         AppTabView { ResolveView() } me: { AccountsView() }
+        // 字体换了强制整棵视图重建：已显式指定 .font 的 Text 不读 .font 环境值，
+        // 不重建就不会重新走 UIFont 替换；重建会回到各 tab 根页
+        .id(model.fonts.revision)
         .environment(\.font, model.fonts.bodyFont(for: typeSize))
         .acceptsLinkDrop()
         .background(Color.paper)

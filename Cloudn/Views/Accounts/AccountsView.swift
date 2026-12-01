@@ -167,7 +167,8 @@ struct AccountsView: View {
         }
     }
 
-    /// 网盘卡片：点按进入我的网盘（未登录则去登录），长按管理账号
+    /// 网盘卡片（紧凑版）：图标与网盘名/账号同行，右侧只留登录绿点；
+    /// 进度条 + 容量仅已登录且有容量时出现，未登录只一行「未登录 · 点按登录」
     private func driveTile(_ kind: AccountKind) -> some View {
         let account = app.accounts.accounts[kind]
         let platform = kind.drivePlatform
@@ -176,24 +177,24 @@ struct AccountsView: View {
         return Menu {
             accountMenu(kind)
         } label: {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 10) {
                     PlatformTile(mark: .account(kind), size: 34, dimmed: account == nil)
-                    Spacer()
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(kind.displayName).font(.subheadline.weight(.semibold)).foregroundStyle(Color.ink).lineLimit(1)
+                        if account != nil, expired {
+                            Text("登录已失效，点按重新登录").font(.caption).foregroundStyle(Color.clayInk).lineLimit(1)
+                        } else if let account {
+                            let count = app.accounts.count(for: kind)
+                            Text(account.nickname + (count > 1 ? " 等 \(count) 个" : ""))
+                                .font(.caption).foregroundStyle(Color.ink2).lineLimit(1)
+                        } else {
+                            Text("未登录 · 点按登录").font(.caption).foregroundStyle(Color.ink3).lineLimit(1)
+                        }
+                    }
+                    Spacer(minLength: 0)
                     if account != nil {
                         statusDot(kind)
-                    }
-                }
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(kind.displayName).font(.subheadline.weight(.semibold)).foregroundStyle(Color.ink).lineLimit(1)
-                    if account != nil, expired {
-                        Text("登录已失效，点按重新登录").font(.caption).foregroundStyle(Color.clayInk).lineLimit(1)
-                    } else if let account {
-                        let count = app.accounts.count(for: kind)
-                        Text(account.nickname + (count > 1 ? " 等 \(count) 个" : ""))
-                            .font(.caption).foregroundStyle(Color.ink2).lineLimit(1)
-                    } else {
-                        Text("未登录").font(.caption).foregroundStyle(Color.ink3)
                     }
                 }
                 if let quota, quota.total > 0 {
@@ -204,11 +205,9 @@ struct AccountsView: View {
                             .contentTransition(.numericText())
                     }
                     .animation(.snappy, value: quota)
-                } else {
-                    Text(account == nil ? "点按登录" : " ").font(.caption).foregroundStyle(Color.ink3)
                 }
             }
-            .padding(14)
+            .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
             .card()
             .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -279,23 +278,25 @@ struct AccountsView: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// 网格末尾的「更多网盘」：虚线框，点开排序与显示
+    /// 网格末尾的「更多网盘」：横向，与旁边的网盘卡片同高（不再用 minHeight 撑高整行）
     private func moreTile(hidden: Int) -> some View {
         Button { layoutGroup = .drives } label: {
-            VStack(spacing: 8) {
+            HStack(spacing: 10) {
                 Image(systemName: hidden > 0 ? "plus" : "arrow.up.arrow.down")
-                    .font(.system(size: 17, weight: .medium))
+                    .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(Color.ink2)
                     .frame(width: 34, height: 34)
                     .background(Color.fillMuted, in: Circle())
-                Text(hidden > 0 ? "更多网盘" : "排序与显示").font(.subheadline.weight(.medium)).foregroundStyle(Color.ink2)
-                if hidden > 0 {
-                    Text("\(hidden) 个未显示").font(.caption).foregroundStyle(Color.ink3)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(hidden > 0 ? "更多网盘" : "排序与显示").font(.subheadline.weight(.medium)).foregroundStyle(Color.ink2).lineLimit(1)
+                    if hidden > 0 {
+                        Text("\(hidden) 个未显示").font(.caption).foregroundStyle(Color.ink3).lineLimit(1)
+                    }
                 }
+                Spacer(minLength: 0)
             }
-            .padding(14)
-            // 和旁边的网盘卡片同高
-            .frame(maxWidth: .infinity, minHeight: 140)
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .overlay {
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .strokeBorder(Color.hairline, style: StrokeStyle(lineWidth: 1.2, dash: [5, 4]))

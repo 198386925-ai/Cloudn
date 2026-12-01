@@ -71,8 +71,9 @@ final class AppModel {
         Log.configure(file: support.appendingPathComponent("logs/cloudn.log"))
         settings = AppSettings()
         accounts = AccountStore()
-        fonts = FontLibrary()
+        fonts = FontLibrary.shared
         fonts.loadImported()
+        FontLibrary.installGlobalFontOverride()
         #if DEBUG
         // 截图模式：演示账号已读进内存，从钥匙串删掉（正常启动时无操作）
         if demo != nil { ScreenshotMode.accountsLoaded() }

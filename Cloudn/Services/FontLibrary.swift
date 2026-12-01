@@ -2,6 +2,7 @@
 import CoreText
 import CryptoKit
 import Foundation
+import ObjectiveC
 import Observation
 import SwiftUI
 import UIKit
@@ -93,6 +94,7 @@ final class FontLibrary {
         if !faces.isEmpty {
             imported.removeAll { $0.fileKey == String(fileKey) }
             imported.append(contentsOf: faces)
+            revision += 1
         }
         return faces.isEmpty ? nil : faces
     }
@@ -105,6 +107,7 @@ final class FontLibrary {
         let urls = Set(imported.filter { $0.fileKey == fileKey }.map { $0.fileURL })
         imported.removeAll { $0.fileKey == fileKey }
         for url in urls { try? FileManager.default.removeItem(at: url) }
+        revision += 1
         // 指向已删面的选择回落到系统默认
         for chinese in [false, true] {
             let value = selection(chinese: chinese)
@@ -139,6 +142,10 @@ final class FontLibrary {
     /// 总开关（默认关）：关了全 App 用系统字体
     private(set) var isEnabled: Bool = UserDefaults.standard.bool(forKey: "cloudn.font.enabled")
 
+    /// 字体选择版本号：换了字体 / 开关 / 导入 / 删除就 +1，
+    /// RootView 用它当 .id，强制整棵视图重建、让已显式指定 .font 的 Text 也重新取字体
+    private(set) var revision = 0
+
     func selection(chinese: Bool) -> String {
         chinese ? chineseSelection : latinSelection
     }
@@ -151,11 +158,13 @@ final class FontLibrary {
             latinSelection = value
             UserDefaults.standard.set(value, forKey: "cloudn.font.latin")
         }
+        revision += 1
     }
 
     func setEnabled(_ enabled: Bool) {
         isEnabled = enabled
         UserDefaults.standard.set(enabled, forKey: "cloudn.font.enabled")
+        revision += 1
     }
 
     /// 两边都回系统默认
@@ -238,16 +247,101 @@ final class FontLibrary {
         return result
     }()
 
-    static func cascade(latin: CTFont, chinese: CTFont) -> CTFont {
-        let latinCharacters = (CTFontCopyCharacterSet(latin) as CharacterSet).subtracting(chineseCharacters)
-        let chineseSet = (CTFontCopyCharacterSet(chinese) as CharacterSet).intersection(chineseCharacters)
-        let chineseDescriptor = CTFontDescriptorCreateCopyWithAttributes(
-            CTFontCopyFontDescriptor(chinese),
-            [kCTFontCharacterSetAttribute: chineseSet as CFCharacterSet] as CFDictionary)
-        let descriptor = CTFontDescriptorCreateCopyWithAttributes(
-            CTFontCopyFontDescriptor(latin),
-            [kCTFontCharacterSetAttribute: latinCharacters as CFCharacterSet,
-             kCTFontCascadeListAttribute: [chineseDescriptor]] as CFDictionary)
-        return CTFontCreateCopyWithAttributes(latin, 0.0, nil, descriptor)
+// MARK: - 全局字体替换（让自定义字体在全 App 生效）
+
+extension FontLibrary {
+    /// 单例：全局字体替换（UIFont 方法交换）需要从任意上下文取到当前字体选择；
+    /// AppModel 也用这一个实例
+    static let shared = FontLibrary()
+
+    /// 解析自定义 UIFont（只用 CoreText，不调 UIFont.systemFont，避免与全局替换递归）。
+    /// 总开关关了、或两边都是系统默认时返回 nil（用系统字体）。
+    func customUIFont(size: CGFloat, weight: UIFont.Weight) -> UIFont? {
+        guard isEnabled else { return nil }
+        let latin = face(forSelection: latinSelection, size: size)
+        let chinese = face(forSelection: chineseSelection, size: size)
+        if latin == nil && chinese == nil { return nil }
+        if let latin, let chinese { return Self.cascade(latin: latin, chinese: chinese) as UIFont }
+        if let latin { return latin as UIFont }
+        if let chinese {
+            // 只有中文：用系统字体做拉丁底（CoreText 直接取，不走 UIFont.systemFont 防递归）
+            let base: CTFont
+            switch weight {
+            case .bold, .heavy, .black: base = CTFontCreateUIFontForLanguage(.systemBold, size, nil)
+            case .semibold: base = CTFontCreateUIFontForLanguage(.emphasizedSystem, size, nil)
+            default: base = CTFontCreateUIFontForLanguage(.system, size, nil)
+            }
+            return Self.cascade(latin: base, chinese: chinese) as UIFont
+        }
+        return nil
+    }
+
+    /// 安装全局字体替换：把 UIFont 的系统字体方法换成自定义字体。
+    /// 这样全 App 所有用 .font(.body/.footnote/.caption/.headline/...) 的 Text 都走自定义字体，
+    /// 不用逐处改 251 处调用。衬线标题（.custom("NotoSerifSC-...")）和等宽字体
+    /// （design: .monospaced）不走 systemFont，不受影响。
+    /// 只装一次；选字体变了不用重装，替换后的方法每次都读当前选择。
+    static func installGlobalFontOverride() {
+        struct Once { static var done = false }
+        guard !Once.done else { return }
+        Once.done = true
+        let cls: AnyClass = UIFont.self
+        func swap(_ original: Selector, _ swizzled: Selector) {
+            guard let orig = class_getClassMethod(cls, original),
+                  let swiz = class_getClassMethod(cls, swizzled) else { return }
+            method_exchangeImplementations(orig, swiz)
+        }
+        swap(Selector("systemFontOfSize:weight:"), Selector("cloudn_systemFontOfSize:weight:"))
+        swap(Selector("boldSystemFontOfSize:"), Selector("cloudn_boldSystemFontOfSize:"))
+        swap(Selector("preferredFontForTextStyle:"), Selector("cloudn_preferredFontForTextStyle:"))
+        swap(Selector("preferredFontForTextStyle:compatibleWithTraitCollection:"),
+             Selector("cloudn_preferredFontForTextStyle:compatibleWithTraitCollection:"))
+        swap(Selector("systemFontOfSize:weight:design:"),
+             Selector("cloudn_systemFontOfSize:weight:design:"))
+    }
+}
+
+/// UIFont 的替换实现（方法交换后，这些方法名指向原始实现，原始方法名指向这里；
+/// 替换方法里再调一次同名方法，就是调原始实现，不是递归）。
+private extension UIFont {
+    @objc static func cloudn_systemFont(ofSize size: CGFloat, weight: UIFont.Weight) -> UIFont {
+        if let custom = FontLibrary.shared.customUIFont(size: size, weight: weight) { return custom }
+        return cloudn_systemFont(ofSize: size, weight: weight)
+    }
+
+    @objc static func cloudn_boldSystemFont(ofSize size: CGFloat) -> UIFont {
+        if let custom = FontLibrary.shared.customUIFont(size: size, weight: .bold) { return custom }
+        return cloudn_boldSystemFont(ofSize: size)
+    }
+
+    @objc static func cloudn_preferredFont(forTextStyle style: UIFont.TextStyle) -> UIFont {
+        let system = cloudn_preferredFont(forTextStyle: style)
+        if let custom = FontLibrary.shared.customUIFont(size: system.pointSize, weight: system.traitWeight) { return custom }
+        return system
+    }
+
+    @objc static func cloudn_preferredFont(forTextStyle style: UIFont.TextStyle,
+                                            compatibleWith traitCollection: UITraitCollection?) -> UIFont {
+        let system = cloudn_preferredFont(forTextStyle: style, compatibleWith: traitCollection)
+        if let custom = FontLibrary.shared.customUIFont(size: system.pointSize, weight: system.traitWeight) { return custom }
+        return system
+    }
+
+    @objc static func cloudn_systemFont(ofSize size: CGFloat, weight: UIFont.Weight,
+                                         design: UIFontDescriptor.SystemDesign) -> UIFont {
+        // 等宽 / 衬线 / 圆体设计保持原样（链接、提取码、哈希这类照抄字符串要等宽）
+        if design == .default, let custom = FontLibrary.shared.customUIFont(size: size, weight: weight) {
+            return custom
+        }
+        return cloudn_systemFont(ofSize: size, weight: weight, design: design)
+    }
+
+    /// 从字体描述符的 traits 里读粗细（headline 默认 semibold 等，靠这个保留）
+    var traitWeight: UIFont.Weight {
+        if let traits = fontDescriptor.object(forKey: .traits) as? [UIFontDescriptor.TraitKey: Any],
+           let w = traits[.weight] as? NSNumber {
+            return UIFont.Weight(rawValue: CGFloat(w.doubleValue))
+        }
+        return .regular
     }
 }
