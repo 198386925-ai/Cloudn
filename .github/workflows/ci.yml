@@ -23,7 +23,7 @@ jobs:
 
   ios:
     name: iOS app
-    runs-on: macos-15
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v5
       - uses: maxim-lobanov/setup-xcode@v1
