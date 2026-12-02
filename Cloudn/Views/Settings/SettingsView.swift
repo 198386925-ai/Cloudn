@@ -141,7 +141,10 @@ struct SettingsView: View {
                         }
                         HStack {
                             Text("音量").foregroundStyle(Color.ink)
-                            Slider(value: $settings.touchSoundVolume, in: 0...1)
+                            Slider(value: $settings.touchSoundVolume, in: 0...1) { editing in
+                                // 拖滑杆时只响试听声：松手那一下全局反馈还会再响一声，叠着响
+                                TouchFeedback.shared.suppressFireSound = editing
+                            }
                                 .onChange(of: settings.touchSoundVolume) { _, value in
                                     TouchFeedback.shared.previewSound(named: settings.touchSoundName, volume: value)
                                 }

@@ -9,6 +9,8 @@ import UniformTypeIdentifiers
 /// 本身不带 NavigationStack，由下载页的上传卡片 push 进来（标题在 push 处设）。
 struct UploadView: View {
     @Environment(AppModel.self) private var app
+    /// 下载页是不是正显示上传这一边：切走时把打开的弹窗收掉，免得浮到下载列表上面
+    var isActive: Bool = true
     /// 手动选的网盘；没选或已不可用时退到列表里的第一个
     @State private var selectedPlatform: SharePlatform?
     /// 手动选的目标文件夹；nil = 根目录。切网盘时回到根目录
@@ -94,7 +96,10 @@ struct UploadView: View {
                                 PlatformTile(mark: .share(platform), size: 34)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(platform.displayName).font(.subheadline.weight(.regular)).foregroundStyle(Color.ink)
-                                    Text(targetFolderTitle).font(.caption).foregroundStyle(Color.ink2)
+                                    // 文件夹只属于当前目标平台：别家的行下面不写，免得都显示同一个名
+                                    if platform == targetPlatform {
+                                        Text(targetFolderTitle).font(.caption).foregroundStyle(Color.ink2)
+                                    }
                                 }
                                 Spacer(minLength: 0)
                                 if platform == targetPlatform {
@@ -143,7 +148,19 @@ struct UploadView: View {
                 }
             }
         }
-        .onChange(of: selectedPlatform) { _, _ in selectedFolder = nil }
+        .onChange(of: targetPlatform) { _, _ in
+            // 目标平台一变（手动切、或原平台退出登录自动回落），之前选的文件夹就作废：
+            // 文件夹 ID 是各平台自己的，绝不能带到新平台上
+            selectedFolder = nil
+        }
+        .onChange(of: isActive) { _, active in
+            if !active {
+                // 切到下载页时把上传的弹窗收掉，免得浮在下载列表上面
+                pickingFolder = false
+                importingFiles = false
+                pickingMedia = false
+            }
+        }
     }
 
     // MARK: - 选文件

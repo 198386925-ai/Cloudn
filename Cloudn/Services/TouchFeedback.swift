@@ -34,7 +34,11 @@ final class TouchFeedback {
     private var interrupted = false
     private var lastFire = Date.distantPast
     private var lastPreview = Date.distantPast
+    private var lastPreviewSound: String?
     private var players: [TouchSound: AVAudioPlayer] = [:]
+    /// 选音效页面打开时置 true：点按只给试听声，不再叠加旧音效的 fire()
+    /// （否则点一行会先响旧声、再响新声，两个短音叠在一起，听不出切没切）
+    var suppressFireSound = false
 
     private lazy var generators: [UIImpactFeedbackGenerator] = [
         UIImpactFeedbackGenerator(style: .light),
@@ -65,6 +69,11 @@ final class TouchFeedback {
         generators.forEach { $0.prepare() }
         NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
             self?.generators.forEach { $0.prepare() }
+            // 回前台重激活音频会话：中断可能在后台结束、通知被错过，
+            // 会话也可能中途被系统停用；不重激活就一直没声
+            self?.interrupted = false
+            try? AVAudioSession.sharedInstance().setCategory(.ambient, options: [.mixWithOthers])
+            try? AVAudioSession.sharedInstance().setActive(true)
         }
         NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
             guard let self else { return }
@@ -84,8 +93,8 @@ final class TouchFeedback {
     func observe(_ event: UIEvent) {
         guard let touches = event.allTouches, !touches.isEmpty else { return }
         let now = touches.first!.timestamp
-        // 清掉超过 0.5 秒的陈旧记录
-        states = states.filter { now - $0.value.beganTime <= 0.5 }
+        // 清掉超过 10 秒的陈旧记录（按住犹豫一下再松手，仍要给反馈；只防真正漏掉的死状态）
+        states = states.filter { now - $0.value.beganTime <= 10 }
         // 对账：不在本次事件全集里的死状态清掉（只有键盘触摸的事件不参与）
         if touches.contains(where: { !Self.isKeyboardWindow($0.window) }) {
             let live = Set(touches.map { ObjectIdentifier($0) })
@@ -169,10 +178,6 @@ final class TouchFeedback {
             view = superview
             depth += 1
         }
-        if let window = touch.window, !(touch.view is UIScrollView) {
-            let p = touch.location(in: window)
-            if p.y > window.bounds.height - 100 { return true }
-        }
         return false
     }
 
@@ -186,20 +191,23 @@ final class TouchFeedback {
         if hapticEnabled {
             generators[hapticLevel].impactOccurred()
         }
-        if soundEnabled {
+        if soundEnabled && !suppressFireSound {
             playSound(named: soundName, volume: soundVolume)
         }
     }
 
-    /// 设置页试听：不看开关，只看音量；80ms 节流（拖音量滑杆不连响）
+    /// 设置页试听：不看开关，只看音量；同一个音 80ms 内只响一次（拖音量滑杆不连响），
+    /// 换了音就立即响（选音效页连点几行对比时，第二声不再被吞掉）
     func previewHaptic(level: Int) {
+        guard hapticEnabled else { return }
         generators[min(2, max(0, level))].impactOccurred()
     }
 
     func previewSound(named rawValue: String, volume: Double) {
         let now = Date()
-        guard now.timeIntervalSince(lastPreview) >= 0.08 else { return }
+        if rawValue == lastPreviewSound, now.timeIntervalSince(lastPreview) < 0.08 { return }
         lastPreview = now
+        lastPreviewSound = rawValue
         playSound(named: rawValue, volume: volume)
     }
 

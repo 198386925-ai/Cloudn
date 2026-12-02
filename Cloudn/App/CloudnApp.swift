@@ -48,6 +48,8 @@ struct RootView: View {
         // 字体换了强制整棵视图重建：已显式指定 .font 的 Text 不读 .font 环境值，
         // 不重建就不会重新走 UIFont 替换；重建会回到各 tab 根页
         .id(model.fonts.revision)
+        // 导航栏标题字体是 appearance 代理：字体换了要重新刷一遍，重建出的导航栏才跟得上
+        .onChange(of: model.fonts.revision) { Typeface.applyNavigationBarFonts() }
         .environment(\.font, model.fonts.bodyFont(for: typeSize))
         .acceptsLinkDrop()
         .background(Color.paper)
@@ -77,7 +79,6 @@ struct AppTabView<Resolve: View, Me: View>: View {
             TabView(selection: selection) {
                 Tab(value: AppTab.resolve) { resolve } label: { resolveLabel }
                 Tab(value: AppTab.downloads) { DownloadsView() } label: { downloadsLabel }
-                    .badge(model.downloads.activeCount)
                 Tab(value: AppTab.me) { me } label: { meLabel }
             }
             .tabViewStyle(.sidebarAdaptable)
@@ -88,7 +89,6 @@ struct AppTabView<Resolve: View, Me: View>: View {
                     .tag(AppTab.resolve)
                 DownloadsView()
                     .tabItem { downloadsLabel }
-                    .badge(model.downloads.activeCount)
                     .tag(AppTab.downloads)
                 me
                     .tabItem { meLabel }

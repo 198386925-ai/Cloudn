@@ -7,8 +7,9 @@ struct DownloadsView: View {
     @Environment(AppModel.self) private var app
     @State private var filter: Filter = .all
     @State private var previewURL: URL?
-    /// 点上传卡片后 push 上传页
-    @State private var showUpload = false
+    /// 下载 / 上传切换：两张卡是分段选择器，点按只切本页内容，不跳新页面
+    private enum EntryKind { case download, upload }
+    @State private var selectedEntry = EntryKind.download
     @State private var selecting = false
     /// 要导出到「文件」App 的文件（非空时弹出系统导出界面）
     @State private var exportURLs: [URL] = []
@@ -26,7 +27,7 @@ struct DownloadsView: View {
     @State private var fileFacts = FileFactsCache()
 
     enum Filter: String, CaseIterable, Identifiable {
-        case all = "全部", active = "进行中", done = "已完成", failed = "失败"
+        case all = "全部", active = "未完成", done = "已完成", failed = "失败"
         var id: String { rawValue }
     }
 
@@ -195,49 +196,35 @@ struct DownloadsView: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            VStack(spacing: 0) {
                 entryCards
-                    .plainListRow(top: 4, bottom: 6)
-                if !app.downloads.items.isEmpty {
-                    SummaryCard(items: app.downloads.items, sampler: speed)
-                        .plainListRow(top: 4, bottom: 6)
-                    filterChips
-                        .plainListRow(top: 4, bottom: 8)
-                }
-                if items.isEmpty { emptyState.plainListRow(top: 0, bottom: 0) }
-                ForEach(entries) { entry in
-                    switch entry {
-                    case .single(let item):
-                        row(item)
-                    case .group(let group, let members):
-                        groupHeader(group, members)
-                        if expanded.contains(group.id) {
-                            ForEach(members) { row($0, inset: 14) }
-                        }
-                    }
-                }
-                Color.clear.frame(height: selecting ? 96 : 16).plainListRow(top: 0, bottom: 0)
-            }
-            .listStyle(.plain)
-            #if DEBUG
-            // 截图模式：只看进行中、展开所有分组（看分组里的失败任务）
-            .task {
-                guard ScreenshotMode.screen == .downloadsGroup else { return }
-                filter = .active
-                for _ in 0..<50 where expanded.isEmpty {
-                    expanded = Set(app.downloads.items.compactMap { $0.request.group?.id })
-                    try? await Task.sleep(for: .milliseconds(100))
+                    .padding(.horizontal, 16)
+                    .padding(.top, 4)
+                    .padding(.bottom, 6)
+                // 两边内容都留着（切走不销毁）：上传页选好的平台/文件夹回来还在
+                ZStack {
+                    downloadsList
+                        .opacity(selectedEntry == .download ? 1 : 0)
+                        .disabled(selectedEntry != .download)
+                        .accessibilityHidden(selectedEntry != .download)
+                    UploadView(isActive: selectedEntry == .upload)
+                        .opacity(selectedEntry == .upload ? 1 : 0)
+                        .disabled(selectedEntry != .upload)
+                        .accessibilityHidden(selectedEntry != .upload)
                 }
             }
-            #endif
-            .scrollContentBackground(.hidden)
-            .environment(\.defaultMinListRowHeight, 0)
-            .readableWidth()
+            .onChange(of: selectedEntry) { _, _ in
+                // 切页就退出多选：上传页没有“完成”按钮，留着多选就没地方退出了
+                if selecting {
+                    selecting = false
+                    selection = []
+                }
+            }
             .background(Color.paper)
-            .navigationTitle("下载")
-            .navigationDestination(isPresented: $showUpload) { UploadView().navigationTitle("上传文件") }
+            .navigationTitle(selectedEntry == .download ? "下载" : "上传")
             .toolbar {
-                ToolbarItemGroup(placement: .topBarTrailing) {
+                if selectedEntry == .download {
+                    ToolbarItemGroup(placement: .topBarTrailing) {
                     if selecting {
                         // 按当前筛选下的任务判断（selection 里可能还留着别的筛选下选中的、或已被删掉的任务）
                         let visible = Set(items.map(\.id))
@@ -266,6 +253,7 @@ struct DownloadsView: View {
                         }
                     }
                 }
+                }
             }
             .exportPicker(urls: $exportURLs) { done in
                 guard done else { return }
@@ -273,7 +261,7 @@ struct DownloadsView: View {
                 withAnimation(.snappy(duration: 0.25)) { selecting = false; selection = [] }
             }
             .safeAreaInset(edge: .bottom) {
-                if selecting {
+                if selecting && selectedEntry == .download {
                     selectionBar
                         .padding(.horizontal, 16)
                         .padding(.top, 6)
@@ -292,19 +280,64 @@ struct DownloadsView: View {
         }
     }
 
-    /// 顶部两个入口卡片：下载（当前页）与上传（点按跳到上传页）
+    /// 下载列表（不含顶上两张卡）
+    private var downloadsList: some View {
+        List {
+            if !app.downloads.items.isEmpty {
+                SummaryCard(items: app.downloads.items, sampler: speed)
+                    .plainListRow(top: 4, bottom: 6)
+                filterChips
+                    .plainListRow(top: 4, bottom: 8)
+            }
+            if items.isEmpty { emptyState.plainListRow(top: 0, bottom: 0) }
+            ForEach(entries) { entry in
+                switch entry {
+                case .single(let item):
+                    row(item)
+                case .group(let group, let members):
+                    groupHeader(group, members)
+                    if expanded.contains(group.id) {
+                        ForEach(members) { row($0, inset: 14) }
+                    }
+                }
+            }
+            Color.clear.frame(height: selecting ? 96 : 16).plainListRow(top: 0, bottom: 0)
+        }
+        .listStyle(.plain)
+        #if DEBUG
+        // 截图模式：只看进行中、展开所有分组（看分组里的失败任务）
+        .task {
+            guard ScreenshotMode.screen == .downloadsGroup else { return }
+            filter = .active
+            for _ in 0..<50 where expanded.isEmpty {
+                expanded = Set(app.downloads.items.compactMap { $0.request.group?.id })
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+        }
+        #endif
+        .scrollContentBackground(.hidden)
+        .environment(\.defaultMinListRowHeight, 0)
+        .readableWidth()
+        .background(Color.paper)
+    }
+
+    /// 顶部两张卡：下载 / 上传分段切换，选中态强调样式，没选中普通样式
     private var entryCards: some View {
         HStack(spacing: 10) {
-            entryCard(icon: .download, title: "下载",
-                      subtitle: entrySubtitle(active: app.downloads.activeCount, total: app.downloads.items.count),
-                      selected: true)
-            Button { showUpload = true } label: {
-                entryCard(icon: .arrowUp, title: "上传",
-                          subtitle: entrySubtitle(active: app.uploads.activeCount, total: app.uploads.items.count),
-                          selected: false)
+            Button { withAnimation(.snappy) { selectedEntry = .download } } label: {
+                entryCard(icon: .download, title: "下载",
+                          subtitle: entrySubtitle(active: app.downloads.activeCount, total: app.downloads.items.count),
+                          selected: selectedEntry == .download)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("上传，前往上传页")
+            .accessibilityLabel("下载")
+            Button { withAnimation(.snappy) { selectedEntry = .upload } } label: {
+                entryCard(icon: .arrowUp, title: "上传",
+                          subtitle: entrySubtitle(active: app.uploads.activeCount, total: app.uploads.items.count),
+                          selected: selectedEntry == .upload)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("上传")
         }
     }
 
@@ -421,7 +454,7 @@ struct DownloadsView: View {
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 FilterChip(title: "全部 \(all.count)", selected: filter == .all) { filter = .all }
-                FilterChip(title: "进行中 \(active)", selected: filter == .active) { filter = .active }
+                FilterChip(title: "未完成 \(active)", selected: filter == .active) { filter = .active }
                 FilterChip(title: "已完成 \(completed)", selected: filter == .done) { filter = .done }
                 // 有失败的才出现：失败多了不用在「进行中」里翻
                 if failed > 0 || filter == .failed {
@@ -436,7 +469,7 @@ struct DownloadsView: View {
     private var emptyTitle: String {
         switch filter {
         case .all: return "还没有下载"
-        case .active: return "没有进行中的任务"
+        case .active: return "没有未完成的任务"
         case .done: return "还没有完成的任务"
         case .failed: return "没有失败的任务"
         }

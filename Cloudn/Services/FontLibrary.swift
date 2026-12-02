@@ -92,9 +92,11 @@ final class FontLibrary {
         }
         let faces = entries(forFile: url)
         if !faces.isEmpty {
+            cacheLock.lock()
             imported.removeAll { $0.fileKey == String(fileKey) }
             imported.append(contentsOf: faces)
             revision += 1
+            cacheLock.unlock()
         }
         return faces.isEmpty ? nil : faces
     }
@@ -104,20 +106,29 @@ final class FontLibrary {
     }
 
     func deleteImported(fileKey: String) {
+        cacheLock.lock()
         let urls = Set(imported.filter { $0.fileKey == fileKey }.map { $0.fileURL })
         imported.removeAll { $0.fileKey == fileKey }
-        for url in urls { try? FileManager.default.removeItem(at: url) }
         revision += 1
+        cacheLock.unlock()
+        for url in urls { try? FileManager.default.removeItem(at: url) }
         // 指向已删面的选择回落到系统默认
         for chinese in [false, true] {
             let value = selection(chinese: chinese)
             if value.hasPrefix("imp:") {
                 let id = String(value.dropFirst(4))
-                if !imported.contains(where: { $0.id == id }) {
+                if !containsImportedFace(id: id) {
                     setSelection(chinese: chinese, value: "system")
                 }
             }
         }
+    }
+
+    /// 某面还在不在（锁里读 imported，免得跟导入/删除抢数组）
+    private func containsImportedFace(id: String) -> Bool {
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
+        return imported.contains { $0.id == id }
     }
 
     func clearAllImported() {
@@ -125,7 +136,16 @@ final class FontLibrary {
         for key in keys { deleteImported(fileKey: key) }
     }
 
+    /// 已导入的面（锁里拷一份出来给界面读，免得跟导入/删除抢数组）
+    func allImported() -> [ImportedFont] {
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
+        return imported
+    }
+
     var importedTotalBytes: Int {
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
         var seen: Set<String> = []
         var total = 0
         for face in imported where !seen.contains(face.fileKey) {
@@ -151,17 +171,31 @@ final class FontLibrary {
     /// 描述符与级联描述符只算一次：读盘取描述符、算字符集、建级联表都很贵，
     /// 不能每次取字体都重做——全 App 每建一个 UIFont 都走这里，是这次卡顿的根因。
     /// 换字体 / 开关 / 导入 / 删除都会让 revision +1，缓存随它失效。
-    private let cacheLock = NSLock()
+    /// 这把锁守住全部共享字体状态（选择、总开关、revision、imported 列表、缓存）：
+    /// 方法交换后的取字体可能在任意线程跑，主线程的改选择不能跟它抢同一份状态。
+    /// 用递归锁：deleteImported 里调 setSelection 会嵌套加锁。
+    private let cacheLock = NSRecursiveLock()
     private var cacheRevision = -1
     private var cachedFaceDescriptors: [String: CTFontDescriptor] = [:]
     private var cachedCascadeDescriptors: [String: CTFontDescriptor] = [:]
     private var cachedSystemBaseDescriptor: CTFontDescriptor?
 
+    /// 当前选择的一致快照（锁里一次取齐）：后台线程取字体只读这一份，
+    /// 不会读到一半新一半旧的选择。
+    private func snapshot() -> (enabled: Bool, latin: String, chinese: String) {
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
+        return (isEnabled, latinSelection, chineseSelection)
+    }
+
     func selection(chinese: Bool) -> String {
-        chinese ? chineseSelection : latinSelection
+        let snap = snapshot()
+        return chinese ? snap.chinese : snap.latin
     }
 
     func setSelection(chinese: Bool, value: String) {
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
         if chinese {
             chineseSelection = value
             UserDefaults.standard.set(value, forKey: "cloudn.font.chinese")
@@ -173,6 +207,8 @@ final class FontLibrary {
     }
 
     func setEnabled(_ enabled: Bool) {
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
         isEnabled = enabled
         UserDefaults.standard.set(enabled, forKey: "cloudn.font.enabled")
         revision += 1
@@ -186,9 +222,10 @@ final class FontLibrary {
 
     /// 设置页副标题：没选显示"系统默认"，否则"拉丁：XX / 中文：XX"
     func summary() -> String {
-        if latinSelection == "system" && chineseSelection == "system" { return "系统默认" }
-        let latin = displayName(forSelection: latinSelection) ?? "系统默认"
-        let chinese = displayName(forSelection: chineseSelection) ?? "系统默认"
+        let snap = snapshot()
+        if snap.latin == "system" && snap.chinese == "system" { return "系统默认" }
+        let latin = displayName(forSelection: snap.latin) ?? "系统默认"
+        let chinese = displayName(forSelection: snap.chinese) ?? "系统默认"
         return "拉丁：\(latin) / 中文：\(chinese)"
     }
 
@@ -196,6 +233,8 @@ final class FontLibrary {
         if value == "system" { return nil }
         if value.hasPrefix("imp:") {
             let id = String(value.dropFirst(4))
+            cacheLock.lock()
+            defer { cacheLock.unlock() }
             return imported.first { $0.id == id }?.name
         }
         return nil
@@ -256,19 +295,26 @@ final class FontLibrary {
     func currentFont(size: CGFloat, weight: UIFont.Weight = .regular, italic: Bool = false) -> UIFont? {
         _ = weight
         _ = italic
-        let latinDesc = descriptor(forSelection: latinSelection)
-        let chineseDesc = descriptor(forSelection: chineseSelection)
+        let snap = snapshot()
+        guard snap.enabled else { return nil }
+        let latinDesc = descriptor(forSelection: snap.latin)
+        let chineseDesc = descriptor(forSelection: snap.chinese)
         if latinDesc == nil && chineseDesc == nil { return nil }
         if let latinDesc, let chineseDesc {
-            let desc = cachedCascadeDescriptor(key: latinSelection + "|" + chineseSelection, latin: latinDesc, chinese: chineseDesc)
+            let desc = cachedCascadeDescriptor(key: snap.latin + "|" + snap.chinese, latin: latinDesc, chinese: chineseDesc)
             return CTFontCreateWithFontDescriptor(desc, size, nil) as UIFont
         }
         if let latinDesc { return CTFontCreateWithFontDescriptor(latinDesc, size, nil) as UIFont }
         if let chineseDesc {
-            let desc = cachedCascadeDescriptor(key: "sys|" + chineseSelection, latin: systemBaseDescriptor(), chinese: chineseDesc)
+            let desc = cachedCascadeDescriptor(key: "sys|" + snap.chinese, latin: systemBaseDescriptor(), chinese: chineseDesc)
             return CTFontCreateWithFontDescriptor(desc, size, nil) as UIFont
         }
         return nil
+    }
+
+    /// 标题字体：用户选了自定义字体（且总开关开着）就走它，没选返回 nil（调用方用衬线兜底）
+    func titleFont(size: CGFloat) -> UIFont? {
+        currentFont(size: size)
     }
 
     /// 应用到全 App 的正文字体（只影响没显式指定 .font 的 Text；衬线标题不受影响）。
@@ -277,7 +323,6 @@ final class FontLibrary {
         // typeSize 只用来让调用方订阅字号变化：字号变化时 RootView 重新求值，
         // 实际缩放由 UIFontMetrics 按当前特征取
         _ = typeSize
-        guard isEnabled else { return nil }
         let size = UIFontMetrics(forTextStyle: .body).scaledValue(for: 17)
         guard let uiFont = currentFont(size: size) else { return nil }
         return Font(uiFont)
@@ -327,18 +372,19 @@ extension FontLibrary {
     /// 总开关关了、或两边都是系统默认时返回 nil（用系统字体）。
     func customUIFont(size: CGFloat, weight: UIFont.Weight) -> UIFont? {
         _ = weight // 全常规：字重参数不再区分
-        guard isEnabled else { return nil }
-        let latinDesc = descriptor(forSelection: latinSelection)
-        let chineseDesc = descriptor(forSelection: chineseSelection)
+        let snap = snapshot()
+        guard snap.enabled else { return nil }
+        let latinDesc = descriptor(forSelection: snap.latin)
+        let chineseDesc = descriptor(forSelection: snap.chinese)
         if latinDesc == nil && chineseDesc == nil { return nil }
         if let latinDesc, let chineseDesc {
-            let desc = cachedCascadeDescriptor(key: latinSelection + "|" + chineseSelection, latin: latinDesc, chinese: chineseDesc)
+            let desc = cachedCascadeDescriptor(key: snap.latin + "|" + snap.chinese, latin: latinDesc, chinese: chineseDesc)
             return CTFontCreateWithFontDescriptor(desc, size, nil) as UIFont
         }
         if let latinDesc { return CTFontCreateWithFontDescriptor(latinDesc, size, nil) as UIFont }
         if let chineseDesc {
             // 只有中文：用系统字体做拉丁底（描述符直接取，不走 UIFont.systemFont 防递归）
-            let desc = cachedCascadeDescriptor(key: "sys|" + chineseSelection, latin: systemBaseDescriptor(), chinese: chineseDesc)
+            let desc = cachedCascadeDescriptor(key: "sys|" + snap.chinese, latin: systemBaseDescriptor(), chinese: chineseDesc)
             return CTFontCreateWithFontDescriptor(desc, size, nil) as UIFont
         }
         return nil

@@ -118,7 +118,7 @@ struct FontSettingsView: View {
     // MARK: - 字体列表（拉丁 / 中文各一组）
 
     private func fontGroup(chinese: Bool) -> some View {
-        let faces = library.imported.filter { chinese ? $0.coversChinese : $0.coversLatin }
+        let faces = library.allImported().filter { chinese ? $0.coversChinese : $0.coversLatin }
         let current = library.selection(chinese: chinese)
         return VStack(alignment: .leading, spacing: 10) {
             SectionLabel(title: chinese ? "中文字体" : "拉丁字体")
@@ -190,8 +190,8 @@ struct FontSettingsView: View {
             Button("清理已导入字体") { showingClearConfirm = true }
                 .foregroundStyle(Color.clayInk)
                 .font(.footnote)
-                .disabled(library.imported.isEmpty)
-                .opacity(library.imported.isEmpty ? 0.4 : 1)
+                .disabled(library.allImported().isEmpty)
+                .opacity(library.allImported().isEmpty ? 0.4 : 1)
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)

@@ -114,31 +114,31 @@ struct AccountsView: View {
                 // 自定义过显示哪些：新登录的平台自动显示，免得登录完找不到
                 let added = new.subtracting(old)
                 guard !added.isEmpty else { return }
-                if drivePinnedSet { drivePinned = (PlatformLayout.split(drivePinned) + added.filter(\.isDrive).map(\.rawValue)).joined(separator: ",") }
-                if videoPinnedSet { videoPinned = (PlatformLayout.split(videoPinned) + added.filter { !$0.isDrive }.map(\.rawValue)).joined(separator: ",") }
+                // 退出重登会再触发一次：已经在列表里的不重复加，免得字符串越长越脏
+                if drivePinnedSet {
+                    let current = PlatformLayout.split(drivePinned)
+                    let fresh = added.filter(\.isDrive).map(\.rawValue).filter { !current.contains($0) }
+                    if !fresh.isEmpty { drivePinned = (current + fresh).joined(separator: ",") }
+                }
+                if videoPinnedSet {
+                    let current = PlatformLayout.split(videoPinned)
+                    let fresh = added.filter { !$0.isDrive }.map(\.rawValue).filter { !current.contains($0) }
+                    if !fresh.isEmpty { videoPinned = (current + fresh).joined(separator: ",") }
+                }
             }
             .task(id: accountsKey) { await refreshStatus() }
             .navigationTitle("我的")
             .toolbar {
-                // 排序与显示放顶栏右上角（最右），设置在其左侧
-                ToolbarItemGroup(placement: .primaryAction) {
+                // 设置与排序是两个独立按钮（iOS 26 下各成一个玻璃圆钮），图标一样大（18pt），不带红点
+                ToolbarItem(placement: .primaryAction) {
                     NavigationLink { SettingsView() } label: { IconView(.gear, size: 18).foregroundStyle(Color.ink) }
                         .accessibilityLabel("设置")
+                }
+                ToolbarItem(placement: .primaryAction) {
                     Button { layoutGroup = .drives } label: {
                         Image(systemName: "arrow.up.arrow.down")
-                            .font(.system(size: 16, weight: .regular))
+                            .font(.system(size: 18, weight: .regular))
                             .foregroundStyle(Color.ink)
-                            .overlay(alignment: .topTrailing) {
-                                if hiddenDrivesCount > 0 {
-                                    Text("\(hiddenDrivesCount)")
-                                        .font(.system(size: 9, weight: .regular))
-                                        .foregroundStyle(Color.paper)
-                                        .padding(.horizontal, 4)
-                                        .frame(minHeight: 14)
-                                        .background(Color.red, in: Capsule())
-                                        .offset(x: 8, y: -8)
-                                }
-                            }
                     }
                     .accessibilityLabel(hiddenDrivesCount > 0 ? "排序与显示，\(hiddenDrivesCount) 个网盘未显示" : "排序与显示")
                 }

@@ -4,18 +4,19 @@ import SwiftUI
 /// 触控音效选择：点一个试听一声，打勾的是当前用的
 struct TouchSoundPickerView: View {
     @Environment(AppModel.self) private var app
+    @Bindable var settings = app.settings
 
     var body: some View {
         List {
             ForEach(TouchSound.allCases) { sound in
                 Button {
-                    app.settings.touchSoundName = sound.rawValue
-                    TouchFeedback.shared.previewSound(named: sound.rawValue, volume: app.settings.touchSoundVolume)
+                    settings.touchSoundName = sound.rawValue
+                    TouchFeedback.shared.previewSound(named: sound.rawValue, volume: settings.touchSoundVolume)
                 } label: {
                     HStack {
                         Text(sound.displayName).foregroundStyle(Color.ink)
                         Spacer()
-                        if app.settings.touchSoundName == sound.rawValue {
+                        if settings.touchSoundName == sound.rawValue {
                             IconView(.checkCircle, size: 18).foregroundStyle(Color.success)
                         }
                     }
@@ -24,5 +25,8 @@ struct TouchSoundPickerView: View {
             }
         }
         .navigationTitle("触控音效")
+        // 选音效时只响试听声：全局点按反馈的旧音效会盖住试听声，听不出切没切
+        .onAppear { TouchFeedback.shared.suppressFireSound = true }
+        .onDisappear { TouchFeedback.shared.suppressFireSound = false }
     }
 }

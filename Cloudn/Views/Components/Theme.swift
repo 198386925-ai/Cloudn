@@ -55,8 +55,17 @@ extension Font {
         .custom(Typeface.serifName, size: size, relativeTo: style)
     }
 
-    static let pageTitle = Font.serif(30, relativeTo: .largeTitle)
-    static let cardTitle = Font.serif(19, relativeTo: .title3)
+    /// 标题：用户选了自定义字体就走它，没选才用内置衬线（字号按动态字号缩放）
+    static var pageTitle: Font {
+        let size = UIFontMetrics(forTextStyle: .largeTitle).scaledValue(for: 30)
+        if let uiFont = FontLibrary.shared.titleFont(size: size) { return Font(uiFont) }
+        return serif(30, relativeTo: .largeTitle)
+    }
+    static var cardTitle: Font {
+        let size = UIFontMetrics(forTextStyle: .title3).scaledValue(for: 19)
+        if let uiFont = FontLibrary.shared.titleFont(size: size) { return Font(uiFont) }
+        return serif(19, relativeTo: .title3)
+    }
     /// 链接、提取码、直链、哈希、分支名这类「原样照抄」的字符串。数字不用它：等宽字体排中文字距很松
     static let mono = Font.system(.footnote, design: .monospaced)
     static let monoSmall = Font.system(.caption, design: .monospaced)
@@ -68,9 +77,12 @@ extension Font {
 enum Typeface {
     static let serifName = "NotoSerifSC-Regular"
 
-    /// 导航栏标题也用衬线
+    /// 导航栏标题也用衬线——用户选了自定义字体就走它，没选才用衬线
     static func applyNavigationBarFonts() {
-        guard let large = UIFont(name: serifName, size: 30), let inline = UIFont(name: serifName, size: 17) else { return }
+        let fonts = FontLibrary.shared
+        let large = fonts.titleFont(size: 30) ?? UIFont(name: serifName, size: 30)
+        let inline = fonts.titleFont(size: 17) ?? UIFont(name: serifName, size: 17)
+        guard let large, let inline else { return }
         let metrics = UIFontMetrics(forTextStyle: .largeTitle)
         let bar = UINavigationBar.appearance()
         bar.largeTitleTextAttributes = [.font: metrics.scaledFont(for: large)]

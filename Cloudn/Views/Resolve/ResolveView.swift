@@ -245,20 +245,22 @@ struct ResolveView: View {
                 IconView(.link, size: 18)
                     .foregroundStyle(Color.ink3)
                     .frame(height: 34)
-                TextField("粘贴链接或口令", text: $input, axis: .vertical)
-                    .lineLimit(1...4)
+                TextField("粘贴链接或口令", text: $input)
                     .font(.body)
                     .padding(.vertical, 6)
                     .focused($focused)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .submitLabel(.go)
+                    .onSubmit {
+                        // 单行输入框按键盘「前往」：能解析就解析，否则收起键盘
+                        if canSubmit { submit() } else { focused = false }
+                    }
                     .onChange(of: input) { old, new in
-                        if handleReturnKey(old: old, new: new) { return }
                         // 认出要用隐藏浏览器的链接：趁用户点「解析」前先把网页进程拉起来（已在解析时不用）
                         if !working, case .video(let link) = detected, HeadlessWebExtractor.needsWebPage(link) { HeadlessWebExtractor.prewarm() }
                         // 只有链接本身变了才清掉手改的提取码
-                        if old.filter({ $0 != "\n" }) != new.filter({ $0 != "\n" }) { pwd = "" }
+                        if old != new { pwd = "" }
                     }
                 trailingControl
             }
@@ -266,12 +268,7 @@ struct ResolveView: View {
         .padding(.leading, 14)
         .padding(.trailing, 7)
         .padding(.vertical, 7)
-        .background(Color.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .strokeBorder(focused || canSubmit ? Color.ink3.opacity(0.6) : Color.hairline, lineWidth: 1)
-        }
-        .floatingShadow()
+        .modifier(ComposerGlass())
     }
 
     @ViewBuilder
@@ -333,14 +330,6 @@ struct ResolveView: View {
                 .foregroundStyle(Color.ink2)
         }
         .accessibilityLabel("更多来源")
-    }
-
-    /// 多行输入框里回车会插入换行：只敲了一个回车时当作「前往」——能解析就解析，否则收起键盘。粘贴进来的多行文案不受影响
-    private func handleReturnKey(old: String, new: String) -> Bool {
-        guard new.count == old.count + 1, new.filter({ $0 == "\n" }).count == old.filter({ $0 == "\n" }).count + 1 else { return false }
-        input = old
-        if canSubmit { submit() } else { focused = false }
-        return true
     }
 
     private var submitLabel: String {
@@ -650,7 +639,8 @@ struct ResolveView: View {
                     }
             }
             VStack(spacing: 0) {
-                let items = Array(app.bookmarks.history.prefix(recentExpanded ? 10 : 1))
+                // 展开就是全部：最近最多只存 30 条，全列出来也不重
+                let items = recentExpanded ? app.bookmarks.history : Array(app.bookmarks.history.prefix(1))
                 ForEach(Array(items.enumerated()), id: \.element.id) { index, h in
                     HistoryRow(item: h, progress: downloadProgress(for: h.text)) { open(text: h.text) }
                         .contextMenu {
@@ -755,10 +745,14 @@ struct ResolveView: View {
             HStack {
                 Spacer(minLength: 0)
                 Button { withAnimation(.snappy) { showSupport.toggle() } } label: {
-                    Label(showSupport ? "隐藏支持的平台" : "显示支持的平台",
-                          systemImage: showSupport ? "chevron.up" : "chevron.down")
+                    Text(showSupport ? "隐藏支持的平台" : "显示支持的平台")
+                        .font(.subheadline)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 6)
+                        .background(Color.surface, in: Capsule())
+                        .overlay { Capsule().strokeBorder(Color.hairline, lineWidth: 1) }
                 }
-                .buttonStyle(PillButtonStyle(kind: .secondary, height: 34))
+                .buttonStyle(.plain)
                 Spacer(minLength: 0)
             }
         }
@@ -1138,4 +1132,21 @@ private struct SniffOffer {
     var text = ""
     /// 可以就地登录的平台（需要登录 / 登录已失效时）
     var loginKind: AccountKind?
+}
+
+/// 解析输入框：iOS 26+ 用系统原生液态玻璃，老系统留自绘白卡
+private struct ComposerGlass: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26, *) {
+            content.glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        } else {
+            content
+                .background(Color.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 22, style: .continuous)
+                        .strokeBorder(Color.hairline, lineWidth: 1)
+                }
+                .floatingShadow()
+        }
+    }
 }
