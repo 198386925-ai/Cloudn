@@ -149,7 +149,7 @@ struct FontSettingsView: View {
         } label: {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(name).font(.subheadline.weight(.medium)).foregroundStyle(Color.ink).lineLimit(1)
+                    Text(name).font(.subheadline.weight(.regular)).foregroundStyle(Color.ink).lineLimit(1)
                     Text(preview).font(previewFont).foregroundStyle(Color.ink2).lineLimit(1)
                 }
                 Spacer(minLength: 0)
@@ -184,7 +184,7 @@ struct FontSettingsView: View {
 
     private var storageCard: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("字体存储").font(.subheadline.weight(.semibold)).foregroundStyle(Color.ink)
+            Text("字体存储").font(.subheadline.weight(.regular)).foregroundStyle(Color.ink)
             Text("已导入字体 · \(ByteFormat.string(Int64(library.importedTotalBytes)))")
                 .font(.footnote).foregroundStyle(Color.ink2)
             Button("清理已导入字体") { showingClearConfirm = true }

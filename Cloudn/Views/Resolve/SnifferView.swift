@@ -136,7 +136,7 @@ struct SnifferView: View {
                     .foregroundStyle(browser.recording ? Color.red : Color.clayInk)
                 if browser.recording {
                     Text("正在录制 · " + ByteFormat.string(browser.recordedBytes))
-                        .font(.subheadline.weight(.medium))
+                        .font(.subheadline.weight(.regular))
                         .monospacedDigit()
                         .foregroundStyle(Color.ink)
                 } else {
@@ -146,7 +146,7 @@ struct SnifferView: View {
                 }
                 Spacer(minLength: 8)
                 Text(browser.recording ? "停止录制" : "录制视频流")
-                    .font(.subheadline.weight(.semibold))
+                    .font(.subheadline.weight(.regular))
                     .foregroundStyle(Color.clayInk)
             }
             .padding(.horizontal, 16)
@@ -185,13 +185,13 @@ struct SnifferView: View {
             if browser.savingRecording {
                 HStack(spacing: 8) {
                     Spinner(size: 14)
-                    Text("正在保存…").font(.subheadline.weight(.semibold)).foregroundStyle(Color.ink)
+                    Text("正在保存…").font(.subheadline.weight(.regular)).foregroundStyle(Color.ink)
                 }
             } else if browser.recording {
                 HStack(spacing: 6) {
                     Image(systemName: "record.circle.fill").foregroundStyle(Color.red)
                     Text("已录制 " + ByteFormat.string(browser.recordedBytes))
-                        .font(.subheadline.weight(.semibold))
+                        .font(.subheadline.weight(.regular))
                         .monospacedDigit()
                         .foregroundStyle(Color.ink)
                     if browser.recordedTracks > 0 {
@@ -208,7 +208,7 @@ struct SnifferView: View {
                         .foregroundStyle(Color.ink2)
                 }
             } else {
-                Text("检测到 MSE 视频流").font(.subheadline.weight(.semibold)).foregroundStyle(Color.ink)
+                Text("检测到 MSE 视频流").font(.subheadline.weight(.regular)).foregroundStyle(Color.ink)
                 if !browser.mseSummary.isEmpty {
                     Text(browser.mseSummary).font(.monoSmall).foregroundStyle(Color.ink3).lineLimit(3)
                 }
@@ -284,7 +284,7 @@ struct SnifferView: View {
             .buttonStyle(PillButtonStyle(kind: browser.medias.isEmpty ? .secondary : .primary, height: 36))
             .disabled(browser.medias.isEmpty)
         }
-        .font(.body.weight(.medium))
+        .font(.body.weight(.regular))
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
         .background(.bar)
@@ -325,10 +325,10 @@ struct SnifferView: View {
                     VStack(alignment: .leading, spacing: 3) {
                         // 名称和「推荐」一行，规格单独一行：各行对齐，规格不会被标签挤得折行
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            Text(media.label).font(.subheadline.weight(.semibold)).foregroundStyle(Color.ink)
+                            Text(media.label).font(.subheadline.weight(.regular)).foregroundStyle(Color.ink)
                             if recommended {
                                 Text("推荐")
-                                    .font(.caption2.weight(.semibold))
+                                    .font(.caption2.weight(.regular))
                                     .foregroundStyle(Color.clayInk)
                                     .padding(.horizontal, 6)
                                     .padding(.vertical, 2)

@@ -152,7 +152,7 @@ struct VideoResultView: View {
             HStack(alignment: .center, spacing: 12) {
                 IconView(.user, size: 18).foregroundStyle(Color.clayInk)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("\(kind.displayName)登录已失效").font(.footnote.weight(.semibold))
+                    Text("\(kind.displayName)登录已失效").font(.footnote.weight(.regular))
                     Text("重新登录可获取更高清晰度").font(.caption)
                 }
                 .foregroundStyle(Color.clayInk)
@@ -200,7 +200,7 @@ struct VideoResultView: View {
                             .clipShape(Circle())
                             .overlay { Circle().strokeBorder(Color.hairline, lineWidth: 1) }
                     }
-                    Text(result.author).font(.subheadline.weight(.medium)).foregroundStyle(Color.ink)
+                    Text(result.author).font(.subheadline.weight(.regular)).foregroundStyle(Color.ink)
                 }
                 .padding(.horizontal, 4)
             }
@@ -213,7 +213,7 @@ struct VideoResultView: View {
                         .textSelection(.enabled)
                     if result.text.count > 90 {
                         Button(textExpanded ? "收起" : "展开") { withAnimation(.snappy) { textExpanded.toggle() } }
-                            .font(.footnote.weight(.medium))
+                            .font(.footnote.weight(.regular))
                             .buttonStyle(TextLinkButtonStyle())
                     }
                 }
@@ -237,7 +237,7 @@ struct VideoResultView: View {
                 .overlay(alignment: .bottomLeading) {
                     HStack(spacing: 6) {
                         Image(icon: .play).resizable().scaledToFit().frame(width: 13, height: 13)
-                        Text("播放").font(.footnote.weight(.semibold))
+                        Text("播放").font(.footnote.weight(.regular))
                     }
                     .foregroundStyle(Color.ink)
                     .padding(.horizontal, 14)
@@ -352,7 +352,7 @@ struct VideoResultView: View {
                 Text(qualityText(selected) ?? "选择清晰度")
                 Image(icon: .chevronRight).resizable().scaledToFit().frame(width: 9, height: 9).rotationEffect(.degrees(90))
             }
-            .font(.footnote.weight(.medium))
+            .font(.footnote.weight(.regular))
             .foregroundStyle(Color.clayInk)
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
@@ -429,7 +429,7 @@ struct VideoResultView: View {
                     selecting.toggle()
                     selected = []
                 }
-                .font(.footnote.weight(.medium))
+                .font(.footnote.weight(.regular))
                 .buttonStyle(TextLinkButtonStyle())
             }
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
@@ -469,7 +469,7 @@ struct VideoResultView: View {
                 .overlay(alignment: .bottomLeading) {
                     if live != nil {
                         Text("实况")
-                            .font(.caption2.weight(.bold))
+                            .font(.caption2.weight(.regular))
                             .foregroundStyle(Color.ink)
                             .padding(.horizontal, 6)
                             .frame(height: 18)
@@ -523,7 +523,7 @@ struct VideoResultView: View {
                 Button(unpicked.isEmpty ? "全不选" : "全选") {
                     unpicked = unpicked.isEmpty ? Set(result.entries.map(\.id)) : []
                 }
-                .font(.footnote.weight(.medium))
+                .font(.footnote.weight(.regular))
                 .buttonStyle(TextLinkButtonStyle())
             }
             LazyVStack(spacing: 0) {

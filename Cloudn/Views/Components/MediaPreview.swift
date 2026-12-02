@@ -93,7 +93,7 @@ struct MediaPreviewView: View {
                 .buttonStyle(PreviewBarButtonStyle(dark: true))
                 .accessibilityLabel("关闭")
             Text(title)
-                .font(.subheadline.weight(.semibold).monospacedDigit())
+                .font(.subheadline.weight(.regular).monospacedDigit())
                 .foregroundStyle(.white)
                 .lineLimit(1)
                 .truncationMode(.middle)

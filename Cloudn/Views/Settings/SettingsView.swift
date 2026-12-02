@@ -11,6 +11,9 @@ struct SettingsView: View {
     @State private var logCleared = false
     @State private var checking = false
     @State private var showingLayout = false
+    /// 触控反馈开关打开时的提示（行里不留副标题，拨开弹提示、拨关不弹）
+    @State private var hapticAlert = false
+    @State private var soundAlert = false
     /// 诊断日志文件：进入页面时查一次，不在每次刷新界面（拨动开关）时访问磁盘
     @State private var logFile: URL?
 
@@ -91,6 +94,60 @@ struct SettingsView: View {
                                 Spacer()
                                 IconView(.chevronRight, size: 13).foregroundStyle(Color.ink3)
                             }
+                        }
+                    }
+
+                    Section("触控反馈") {
+                        Toggle("触控振动", isOn: $settings.touchHapticEnabled)
+                            .onChange(of: settings.touchHapticEnabled) { _, on in
+                                if on {
+                                    hapticAlert = true
+                                    TouchFeedback.shared.previewHaptic(level: settings.touchHapticLevel)
+                                }
+                            }
+                            .alert("触控振动", isPresented: $hapticAlert) {
+                                Button("知道了", role: .cancel) {}
+                            } message: {
+                                Text("点按按钮、列表和底栏时会震动")
+                            }
+                        Toggle("触控音效", isOn: $settings.touchSoundEnabled)
+                            .onChange(of: settings.touchSoundEnabled) { _, on in
+                                if on {
+                                    soundAlert = true
+                                    TouchFeedback.shared.previewSound(named: settings.touchSoundName, volume: settings.touchSoundVolume)
+                                }
+                            }
+                            .alert("触控音效", isPresented: $soundAlert) {
+                                Button("知道了", role: .cancel) {}
+                            } message: {
+                                Text("点按时会播放点击声；静音键开启时不响")
+                            }
+                        Picker("振动强度", selection: $settings.touchHapticLevel) {
+                            Text("轻").tag(0)
+                            Text("中").tag(1)
+                            Text("重").tag(2)
+                        }
+                        .pickerStyle(.segmented)
+                        .onChange(of: settings.touchHapticLevel) { _, level in
+                            TouchFeedback.shared.previewHaptic(level: level)
+                        }
+                        NavigationLink {
+                            TouchSoundPickerView()
+                        } label: {
+                            LabeledContent("触控音效") {
+                                Text(TouchSound(rawValue: settings.touchSoundName)?.displayName ?? "默认点击声")
+                                    .foregroundStyle(Color.ink2)
+                            }
+                        }
+                        HStack {
+                            Text("音量").foregroundStyle(Color.ink)
+                            Slider(value: $settings.touchSoundVolume, in: 0...1)
+                                .onChange(of: settings.touchSoundVolume) { _, value in
+                                    TouchFeedback.shared.previewSound(named: settings.touchSoundName, volume: value)
+                                }
+                            Text("\(Int(settings.touchSoundVolume * 100))%")
+                                .font(.caption).foregroundStyle(Color.ink2)
+                                .frame(width: 36, alignment: .trailing)
                         }
                     }
 
@@ -352,7 +409,7 @@ struct UpdateSheet: View {
                 Text(release.tag).font(.pageTitle).foregroundStyle(Color.ink)
                 if release.isPrerelease {
                     Text("预发布")
-                        .font(.caption.weight(.semibold))
+                        .font(.caption.weight(.regular))
                         .padding(.horizontal, 8).padding(.vertical, 3)
                         .background(Color.claySoft, in: Capsule())
                         .foregroundStyle(Color.clayInk)

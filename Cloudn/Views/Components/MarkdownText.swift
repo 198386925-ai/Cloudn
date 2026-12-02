@@ -28,7 +28,7 @@ struct MarkdownText: View {
         switch block {
         case .heading(let text, let level):
             inline(text)
-                .font(level == 1 ? .cardTitle : .subheadline.weight(.semibold))
+                .font(level == 1 ? .cardTitle : .subheadline.weight(.regular))
                 .foregroundStyle(level == 1 ? Color.ink : Color.ink2)
                 .padding(.top, level == 1 ? 0 : 6)
         case .bullet(let text):

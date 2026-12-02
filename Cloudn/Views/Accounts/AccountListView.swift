@@ -28,7 +28,7 @@ struct AccountListView: View {
                                 }
                                 Spacer()
                                 if index == 0 {
-                                    Text("主账号").font(.caption.weight(.medium)).foregroundStyle(.tint)
+                                    Text("主账号").font(.caption.weight(.regular)).foregroundStyle(.tint)
                                 }
                             }
                             // 每个账号自成一张圆角卡片：左滑时整张卡一起移动，右边不会露出直角的行底

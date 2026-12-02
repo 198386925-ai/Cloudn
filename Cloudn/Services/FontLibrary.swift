@@ -146,6 +146,17 @@ final class FontLibrary {
     /// RootView 用它当 .id，强制整棵视图重建、让已显式指定 .font 的 Text 也重新取字体
     private(set) var revision = 0
 
+    // MARK: - 字体缓存（防卡顿）
+
+    /// 描述符与级联描述符只算一次：读盘取描述符、算字符集、建级联表都很贵，
+    /// 不能每次取字体都重做——全 App 每建一个 UIFont 都走这里，是这次卡顿的根因。
+    /// 换字体 / 开关 / 导入 / 删除都会让 revision +1，缓存随它失效。
+    private let cacheLock = NSLock()
+    private var cacheRevision = -1
+    private var cachedFaceDescriptors: [String: CTFontDescriptor] = [:]
+    private var cachedCascadeDescriptors: [String: CTFontDescriptor] = [:]
+    private var cachedSystemBaseDescriptor: CTFontDescriptor?
+
     func selection(chinese: Bool) -> String {
         chinese ? chineseSelection : latinSelection
     }
@@ -192,30 +203,71 @@ final class FontLibrary {
 
     // MARK: - 取字体
 
-    private func face(forSelection value: String, size: CGFloat) -> CTFont? {
-        if value.hasPrefix("imp:") {
-            let id = String(value.dropFirst(4))
-            guard let face = imported.first(where: { $0.id == id }) else { return nil }
-            registerFile(face.fileURL)
-            let all = descriptors(for: face.fileURL)
-            let index = Int(id.split(separator: ":").last.map(String.init) ?? "0") ?? 0
-            guard all.indices.contains(index) else { return nil }
-            return CTFontCreateWithFontDescriptor(all[index], size, nil)
+    /// 某个面的描述符（与字号无关，只取一次并缓存；取不到返回 nil）
+    private func descriptor(forSelection value: String) -> CTFontDescriptor? {
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
+        if cacheRevision != revision {
+            cachedFaceDescriptors = [:]
+            cachedCascadeDescriptors = [:]
+            cacheRevision = revision
         }
-        return nil
+        if let cached = cachedFaceDescriptors[value] { return cached }
+        guard value.hasPrefix("imp:") else { return nil }
+        let id = String(value.dropFirst(4))
+        guard let face = imported.first(where: { $0.id == id }) else { return nil }
+        registerFile(face.fileURL)
+        let all = descriptors(for: face.fileURL)
+        let index = Int(id.split(separator: ":").last.map(String.init) ?? "0") ?? 0
+        guard all.indices.contains(index) else { return nil }
+        cachedFaceDescriptors[value] = all[index]
+        return all[index]
     }
 
-    /// 当前选中的字体（不看总开关，供预览用）：两边都是系统默认时返回 nil
-    func currentFont(size: CGFloat, weight: UIFont.Weight = .regular, italic: Bool = false) -> UIFont? {
-        let latin = face(forSelection: latinSelection, size: size)
-        let chinese = face(forSelection: chineseSelection, size: size)
-        if latin == nil && chinese == nil { return nil }
-        if let latin, chinese == nil { return latin as UIFont }
-        if let chinese, latin == nil {
-            let base = UIFont.systemFont(ofSize: size, weight: weight) as CTFont
-            return Self.cascade(latin: base, chinese: chinese) as UIFont
+    /// 级联描述符（拉丁面做底、中文面进级联表）：字符集只切一次，缓存起来
+    private func cachedCascadeDescriptor(key: String, latin: CTFontDescriptor, chinese: CTFontDescriptor) -> CTFontDescriptor {
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
+        if cacheRevision != revision {
+            cachedFaceDescriptors = [:]
+            cachedCascadeDescriptors = [:]
+            cacheRevision = revision
         }
-        if let latin, let chinese { return Self.cascade(latin: latin, chinese: chinese) as UIFont }
+        if let cached = cachedCascadeDescriptors[key] { return cached }
+        let desc = Self.cascadeDescriptor(latin: latin, chinese: chinese)
+        cachedCascadeDescriptors[key] = desc
+        return desc
+    }
+
+    /// 系统拉丁底的描述符（与字号无关，全进程一份）
+    private func systemBaseDescriptor() -> CTFontDescriptor {
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
+        if let cached = cachedSystemBaseDescriptor { return cached }
+        let base = CTFontCreateUIFontForLanguage(.system, 17, nil)
+            ?? CTFontCreateWithName("Helvetica" as CFString, 17, nil)
+        let desc = CTFontCopyFontDescriptor(base)
+        cachedSystemBaseDescriptor = desc
+        return desc
+    }
+
+    /// 当前选中的字体（不看总开关，供预览用）：两边都是系统默认时返回 nil。
+    /// 全常规：字重与斜体参数不再区分（用户要求）。
+    func currentFont(size: CGFloat, weight: UIFont.Weight = .regular, italic: Bool = false) -> UIFont? {
+        _ = weight
+        _ = italic
+        let latinDesc = descriptor(forSelection: latinSelection)
+        let chineseDesc = descriptor(forSelection: chineseSelection)
+        if latinDesc == nil && chineseDesc == nil { return nil }
+        if let latinDesc, let chineseDesc {
+            let desc = cachedCascadeDescriptor(key: latinSelection + "|" + chineseSelection, latin: latinDesc, chinese: chineseDesc)
+            return CTFontCreateWithFontDescriptor(desc, size, nil) as UIFont
+        }
+        if let latinDesc { return CTFontCreateWithFontDescriptor(latinDesc, size, nil) as UIFont }
+        if let chineseDesc {
+            let desc = cachedCascadeDescriptor(key: "sys|" + chineseSelection, latin: systemBaseDescriptor(), chinese: chineseDesc)
+            return CTFontCreateWithFontDescriptor(desc, size, nil) as UIFont
+        }
         return nil
     }
 
@@ -247,17 +299,20 @@ final class FontLibrary {
         return result
     }()
 
-    static func cascade(latin: CTFont, chinese: CTFont) -> CTFont {
+    /// 级联描述符：拉丁描述符做底、中文描述符进级联表（字符集只按中文区切一次）。
+    /// 描述符与字号无关，算一次缓存起来；取字体时只剩 CTFontCreateWithFontDescriptor 一步。
+    static func cascadeDescriptor(latin latinDesc: CTFontDescriptor, chinese chineseDesc: CTFontDescriptor) -> CTFontDescriptor {
+        let latin = CTFontCreateWithFontDescriptor(latinDesc, 12, nil)
+        let chinese = CTFontCreateWithFontDescriptor(chineseDesc, 12, nil)
         let latinCharacters = (CTFontCopyCharacterSet(latin) as CharacterSet).subtracting(chineseCharacters)
         let chineseSet = (CTFontCopyCharacterSet(chinese) as CharacterSet).intersection(chineseCharacters)
         let chineseDescriptor = CTFontDescriptorCreateCopyWithAttributes(
-            CTFontCopyFontDescriptor(chinese),
+            chineseDesc,
             [kCTFontCharacterSetAttribute: chineseSet as CFCharacterSet] as CFDictionary)
-        let descriptor = CTFontDescriptorCreateCopyWithAttributes(
-            CTFontCopyFontDescriptor(latin),
+        return CTFontDescriptorCreateCopyWithAttributes(
+            latinDesc,
             [kCTFontCharacterSetAttribute: latinCharacters as CFCharacterSet,
              kCTFontCascadeListAttribute: [chineseDescriptor]] as CFDictionary)
-        return CTFontCreateCopyWithAttributes(latin, 0.0, nil, descriptor)
     }
 }
 
@@ -271,49 +326,47 @@ extension FontLibrary {
     /// 解析自定义 UIFont（只用 CoreText，不调 UIFont.systemFont，避免与全局替换递归）。
     /// 总开关关了、或两边都是系统默认时返回 nil（用系统字体）。
     func customUIFont(size: CGFloat, weight: UIFont.Weight) -> UIFont? {
+        _ = weight // 全常规：字重参数不再区分
         guard isEnabled else { return nil }
-        let latin = face(forSelection: latinSelection, size: size)
-        let chinese = face(forSelection: chineseSelection, size: size)
-        if latin == nil && chinese == nil { return nil }
-        if let latin, let chinese { return Self.cascade(latin: latin, chinese: chinese) as UIFont }
-        if let latin { return latin as UIFont }
-        if let chinese {
-            // 只有中文：用系统字体做拉丁底（CoreText 直接取，不走 UIFont.systemFont 防递归）
-            return Self.cascade(latin: Self.systemLatinBase(size: size, weight: weight), chinese: chinese) as UIFont
+        let latinDesc = descriptor(forSelection: latinSelection)
+        let chineseDesc = descriptor(forSelection: chineseSelection)
+        if latinDesc == nil && chineseDesc == nil { return nil }
+        if let latinDesc, let chineseDesc {
+            let desc = cachedCascadeDescriptor(key: latinSelection + "|" + chineseSelection, latin: latinDesc, chinese: chineseDesc)
+            return CTFontCreateWithFontDescriptor(desc, size, nil) as UIFont
+        }
+        if let latinDesc { return CTFontCreateWithFontDescriptor(latinDesc, size, nil) as UIFont }
+        if let chineseDesc {
+            // 只有中文：用系统字体做拉丁底（描述符直接取，不走 UIFont.systemFont 防递归）
+            let desc = cachedCascadeDescriptor(key: "sys|" + chineseSelection, latin: systemBaseDescriptor(), chinese: chineseDesc)
+            return CTFontCreateWithFontDescriptor(desc, size, nil) as UIFont
         }
         return nil
     }
 
     /// 系统拉丁底字体（CoreText 直接取，不走 UIFont.systemFont 防递归）。
-    /// CTFontCreateUIFontForLanguage 返回可选，取不到时退 Helvetica；粗体用 traits 加粗。
-    static func systemLatinBase(size: CGFloat, weight: UIFont.Weight) -> CTFont {
-        let uiType: CTFontUIFontType = (weight == .semibold) ? .emphasizedSystem : .system
-        var base = CTFontCreateUIFontForLanguage(uiType, size, nil)
+    /// 全常规：不再按字重取 emphasized / 加粗。
+    static func systemLatinBase(size: CGFloat) -> CTFont {
+        CTFontCreateUIFontForLanguage(.system, size, nil)
             ?? CTFontCreateWithName("Helvetica" as CFString, size, nil)
-        if weight == .bold || weight == .heavy || weight == .black {
-            let descriptor = CTFontCopyFontDescriptor(base)
-            if let boldDescriptor = CTFontDescriptorCreateCopyWithSymbolicTraits(descriptor, .traitBold, .traitBold) {
-                base = CTFontCreateWithFontDescriptor(boldDescriptor, size, nil)
-            }
-        }
-        return base
     }
 
-    /// 某文字样式的基础字号与字重（iOS 标准值；Dynamic Type 缩放由 UIFontMetrics 做）。
+    /// 某文字样式的基础字号（iOS 标准值；Dynamic Type 缩放由 UIFontMetrics 做）。
     /// 不调 UIFont.preferredFont（已交换，会递归）；CTFontUIFontType 也没有这些样式的成员。
-    static func baseSizeAndWeight(for style: UIFont.TextStyle) -> (size: CGFloat, weight: UIFont.Weight) {
+    /// 字重不再区分：全 App 统一常规（用户要求）。
+    static func baseSize(for style: UIFont.TextStyle) -> CGFloat {
         switch style {
-        case .largeTitle: return (34, .regular)
-        case .title1: return (28, .regular)
-        case .title2: return (22, .regular)
-        case .title3: return (20, .regular)
-        case .headline: return (17, .semibold)
-        case .callout: return (16, .regular)
-        case .subheadline: return (15, .regular)
-        case .footnote: return (13, .regular)
-        case .caption1: return (12, .regular)
-        case .caption2: return (11, .regular)
-        default: return (17, .regular) // .body
+        case .largeTitle: return 34
+        case .title1: return 28
+        case .title2: return 22
+        case .title3: return 20
+        case .headline: return 17
+        case .callout: return 16
+        case .subheadline: return 15
+        case .footnote: return 13
+        case .caption1: return 12
+        case .caption2: return 11
+        default: return 17 // .body
         }
     }
 
@@ -344,40 +397,32 @@ extension FontLibrary {
 
 /// UIFont 的替换实现。关键：替换方法里绝不能再调同名方法（方法交换后同名即自己，
 /// 会无限递归、栈溢出闪退——2026-12-02 05:35 实证）。原实现一律用 CoreText 直接取系统字体。
+/// 全常规：字重参数一律按 regular 取（用户要求）。
 private extension UIFont {
     @objc static func cloudn_systemFont(ofSize size: CGFloat, weight: UIFont.Weight) -> UIFont {
-        if let custom = FontLibrary.shared.customUIFont(size: size, weight: weight) { return custom }
-        return FontLibrary.systemLatinBase(size: size, weight: weight) as UIFont
+        if let custom = FontLibrary.shared.customUIFont(size: size, weight: .regular) { return custom }
+        return FontLibrary.systemLatinBase(size: size) as UIFont
     }
 
     @objc static func cloudn_boldSystemFont(ofSize size: CGFloat) -> UIFont {
-        if let custom = FontLibrary.shared.customUIFont(size: size, weight: .bold) { return custom }
-        return FontLibrary.systemLatinBase(size: size, weight: .bold) as UIFont
+        if let custom = FontLibrary.shared.customUIFont(size: size, weight: .regular) { return custom }
+        return FontLibrary.systemLatinBase(size: size) as UIFont
     }
 
     @objc static func cloudn_preferredFont(forTextStyle style: UIFont.TextStyle) -> UIFont {
-        let (size, weight) = FontLibrary.baseSizeAndWeight(for: style)
-        if let custom = FontLibrary.shared.customUIFont(size: size, weight: weight) {
+        let size = FontLibrary.baseSize(for: style)
+        if let custom = FontLibrary.shared.customUIFont(size: size, weight: .regular) {
             return UIFontMetrics(forTextStyle: style).scaledFont(for: custom)
         }
-        return UIFontMetrics(forTextStyle: style).scaledFont(for: FontLibrary.systemLatinBase(size: size, weight: weight) as UIFont)
+        return UIFontMetrics(forTextStyle: style).scaledFont(for: FontLibrary.systemLatinBase(size: size) as UIFont)
     }
 
     @objc static func cloudn_preferredFont(forTextStyle style: UIFont.TextStyle,
                                             compatibleWith traitCollection: UITraitCollection?) -> UIFont {
-        let (size, weight) = FontLibrary.baseSizeAndWeight(for: style)
-        if let custom = FontLibrary.shared.customUIFont(size: size, weight: weight) {
+        let size = FontLibrary.baseSize(for: style)
+        if let custom = FontLibrary.shared.customUIFont(size: size, weight: .regular) {
             return UIFontMetrics(forTextStyle: style).scaledFont(for: custom, compatibleWith: traitCollection)
         }
-        return UIFontMetrics(forTextStyle: style).scaledFont(for: FontLibrary.systemLatinBase(size: size, weight: weight) as UIFont, compatibleWith: traitCollection)
-    }
-
-    /// 从字体描述符的 traits 里读粗细（headline 默认 semibold 等，靠这个保留）
-    var traitWeight: UIFont.Weight {
-        if let traits = fontDescriptor.object(forKey: .traits) as? [UIFontDescriptor.TraitKey: Any],
-           let w = traits[.weight] as? NSNumber {
-            return UIFont.Weight(rawValue: CGFloat(w.doubleValue))
-        }
-        return .regular
+        return UIFontMetrics(forTextStyle: style).scaledFont(for: FontLibrary.systemLatinBase(size: size) as UIFont, compatibleWith: traitCollection)
     }
 }

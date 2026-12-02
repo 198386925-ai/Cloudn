@@ -26,6 +26,10 @@ struct ResolveView: View {
     @State private var torrentTarget: TorrentTarget?
     @State private var importingTorrent = false
     @State private var showBookmarks = false
+    /// 最近：收起只显示 1 条
+    @State private var recentExpanded = false
+    /// 支持的平台：默认收起，只留胶囊按钮
+    @State private var showSupport = false
     /// 在收藏面板里点的那一条：面板收起后再打开，免得结果页 / 批量进度页在面板退场途中弹出而被系统丢掉
     @State private var bookmarkToOpen: String?
     /// 网页嗅探打开的地址
@@ -42,8 +46,6 @@ struct ResolveView: View {
     @AppStorage(Clipboard.handledChangeKey) private var handledChange = -1
     @FocusState private var focused: Bool
     @Environment(\.dynamicTypeSize) private var typeSize
-    /// 收藏卡片宽度随字号放大（最宽 260），大字号下标题不会只剩一个字
-    @ScaledMetric(relativeTo: .subheadline) private var bookmarkWidth: CGFloat = 124
 
     init() {}
 
@@ -123,6 +125,22 @@ struct ResolveView: View {
             // 输入框浮在底部：提示出现在它上方
             .liftsToast()
             .navigationTitle("解析")
+            .toolbar {
+                // 粘贴与加号放右上角：输入框为空、没在解析时才显示
+                ToolbarItemGroup(placement: .primaryAction) {
+                    if !working && trimmed.isEmpty {
+                        if !showsClipboardCard {
+                            // 辅助字号下只显示图标
+                            if typeSize.isAccessibilitySize {
+                                composerPasteButton.labelStyle(.iconOnly)
+                            } else {
+                                composerPasteButton.labelStyle(.titleOnly)
+                            }
+                        }
+                        moreSourcesMenu
+                    }
+                }
+            }
             .navigationDestination(item: $shareModel) { ShareBrowserView(model: $0) }
             // 离开分享页（返回或换了一个分享）：清掉预览 / 复制直链留下的临时转存
             .onChange(of: shareModel) { old, new in
@@ -271,25 +289,8 @@ struct ResolveView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("正在解析，点按取消")
         } else if trimmed.isEmpty {
-            // 输入框为空：一键粘贴（系统粘贴控件，不弹授权提示）。上方已有剪贴板卡片时不重复
-            if !showsClipboardCard {
-                // 辅助字号下只显示图标，免得把输入框挤得只剩一个字
-                if typeSize.isAccessibilitySize {
-                    composerPasteButton.labelStyle(.iconOnly)
-                } else {
-                    composerPasteButton.labelStyle(.titleOnly)
-                }
-            }
-            Menu {
-                Button { showBookmarks = true } label: { Label { Text("从收藏打开") } icon: { Image(icon: .star) } }
-                Button { importingTorrent = true } label: { Label { Text("打开种子文件") } icon: { Image(icon: .magnet) } }
-                Button { focused = true } label: { Label { Text("手动输入") } icon: { Image(icon: .pencil) } }
-            } label: {
-                IconView(.plus, size: 18)
-                    .frame(width: 34, height: 34)
-                    .foregroundStyle(Color.ink2)
-            }
-            .accessibilityLabel("更多来源")
+            // 输入框为空时不放尾部按钮：粘贴与加号已移到右上角工具栏
+            EmptyView()
         } else {
             HStack(spacing: 2) {
                 Button {
@@ -318,6 +319,20 @@ struct ResolveView: View {
         .buttonBorderShape(.capsule)
         .tint(Self.pasteTint)
         .controlSize(.small)
+    }
+
+    /// 右上角的加号菜单：更多来源（从收藏打开 / 打开种子文件 / 手动输入）
+    private var moreSourcesMenu: some View {
+        Menu {
+            Button { showBookmarks = true } label: { Label { Text("从收藏打开") } icon: { Image(icon: .star) } }
+            Button { importingTorrent = true } label: { Label { Text("打开种子文件") } icon: { Image(icon: .magnet) } }
+            Button { focused = true } label: { Label { Text("手动输入") } icon: { Image(icon: .pencil) } }
+        } label: {
+            IconView(.plus, size: 18)
+                .frame(width: 34, height: 34)
+                .foregroundStyle(Color.ink2)
+        }
+        .accessibilityLabel("更多来源")
     }
 
     /// 多行输入框里回车会插入换行：只敲了一个回车时当作「前往」——能解析就解析，否则收起键盘。粘贴进来的多行文案不受影响
@@ -370,7 +385,7 @@ struct ResolveView: View {
                     collectProgress?.requestStop()
                     collectStopping = true
                 }
-                    .font(.footnote.weight(.semibold))
+                    .font(.footnote.weight(.regular))
                     .buttonStyle(TextLinkButtonStyle())
                     .accessibilityLabel("停止加载，使用已获取的 \(snapshot.fetched) 个")
             }
@@ -593,19 +608,20 @@ struct ResolveView: View {
                 Button("全部") { showBookmarks = true }.font(.subheadline).buttonStyle(TextLinkButtonStyle())
             }
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 10) {
+                LazyHGrid(rows: [GridItem(.fixed(64), spacing: 10), GridItem(.fixed(64), spacing: 10)], spacing: 10) {
                     ForEach(app.bookmarks.bookmarks.prefix(12)) { b in
                         Button { open(text: b.text) } label: {
-                            VStack(alignment: .leading, spacing: 14) {
+                            HStack(spacing: 10) {
                                 markView(for: b.text, size: 22)
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(b.title).font(.subheadline.weight(.medium)).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
+                                    Text(b.title).font(.subheadline.weight(.regular)).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
                                         .foregroundStyle(Color.ink)
                                     Text(b.source).font(.caption).foregroundStyle(Color.ink2).lineLimit(1)
                                 }
+                                Spacer(minLength: 0)
                             }
-                            .frame(width: min(bookmarkWidth, 260), alignment: .leading)
-                            .padding(12)
+                            .padding(.horizontal, 12)
+                            .frame(width: 200, height: 64, alignment: .leading)
                             .card()
                         }
                         .buttonStyle(.plain)
@@ -634,7 +650,7 @@ struct ResolveView: View {
                     }
             }
             VStack(spacing: 0) {
-                let items = Array(app.bookmarks.history.prefix(10))
+                let items = Array(app.bookmarks.history.prefix(recentExpanded ? 10 : 1))
                 ForEach(Array(items.enumerated()), id: \.element.id) { index, h in
                     HistoryRow(item: h, progress: downloadProgress(for: h.text)) { open(text: h.text) }
                         .contextMenu {
@@ -653,6 +669,17 @@ struct ResolveView: View {
                 }
             }
             .card()
+            if app.bookmarks.history.count > 1 {
+                Button { withAnimation(.snappy) { recentExpanded.toggle() } } label: {
+                    Label(recentExpanded ? "收起" : "展开全部",
+                          systemImage: recentExpanded ? "chevron.up" : "chevron.down")
+                        .font(.subheadline)
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Color.ink2)
+                .padding(.vertical, 2)
+            }
         }
     }
 
@@ -709,19 +736,34 @@ struct ResolveView: View {
         }
     }
 
-    /// 支持的平台：一排图标，不写长段文字
+    /// 支持的平台：默认收起，只留一个居中胶囊按钮；展开后上面是标题 + 图标墙，胶囊在下面
     private var supportFooter: some View {
         VStack(alignment: .leading, spacing: 10) {
-            // 网盘一组、视频平台一组，都按每行 10 个排：各行列对齐，窄屏也不溢出
-            glyphRows(SharePlatform.allCases.map(PlatformMark.share), prefix: "s")
-            glyphRows(VideoPlatform.allCases.map(PlatformMark.video) + [.github], prefix: "v")
-            Text("以及任意 http(s) 下载直链与 m3u8").font(.caption)
+            if showSupport {
+                SectionLabel(title: "支持的平台")
+                VStack(alignment: .leading, spacing: 10) {
+                    // 网盘一组、视频平台一组，都按每行 10 个排：各行列对齐，窄屏也不溢出
+                    glyphRows(SharePlatform.allCases.map(PlatformMark.share), prefix: "s")
+                    glyphRows(VideoPlatform.allCases.map(PlatformMark.video) + [.github], prefix: "v")
+                    Text("以及任意 http(s) 下载直链与 m3u8").font(.caption)
+                }
+                .foregroundStyle(Color.ink3)
+                .padding(.horizontal, 4)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("支持 \(SharePlatform.allCases.count) 个网盘、\(VideoPlatform.allCases.count) 个视频平台、GitHub 与下载直链")
+            }
+            HStack {
+                Spacer(minLength: 0)
+                Button { withAnimation(.snappy) { showSupport.toggle() } } label: {
+                    Label(showSupport ? "隐藏支持的平台" : "显示支持的平台",
+                          systemImage: showSupport ? "chevron.up" : "chevron.down")
+                }
+                .buttonStyle(PillButtonStyle(kind: .secondary, height: 34))
+                Spacer(minLength: 0)
+            }
         }
-        .foregroundStyle(Color.ink3)
         .padding(.horizontal, 4)
         .padding(.top, 6)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("支持 \(SharePlatform.allCases.count) 个网盘、\(VideoPlatform.allCases.count) 个视频平台、GitHub 与下载直链")
     }
 
     // MARK: 动作

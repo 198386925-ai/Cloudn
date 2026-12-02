@@ -151,7 +151,7 @@ struct TorrentView: View {
                     .frame(width: 36, height: 36)
                     .background(Color.claySoft, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("离线到网盘").font(.subheadline.weight(.semibold)).foregroundStyle(Color.ink)
+                    Text("离线到网盘").font(.subheadline.weight(.regular)).foregroundStyle(Color.ink)
                     Text("由" + app.offlineDrives.prefix(3).map(\.displayName).joined(separator: "、") + "下载，不占手机流量")
                         .font(.caption).foregroundStyle(Color.ink3).lineLimit(1)
                 }
@@ -169,7 +169,7 @@ struct TorrentView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
                 Spinner(size: 18)
-                Text("正在从节点获取种子信息").font(.subheadline.weight(.medium)).foregroundStyle(Color.ink)
+                Text("正在从节点获取种子信息").font(.subheadline.weight(.regular)).foregroundStyle(Color.ink)
             }
             Text(peers.known == 0 ? "正在通过 DHT 与 Tracker 寻找节点…" : "已连接 \(peers.connected) 个节点 · 已发现 \(peers.known) 个")
                 .font(.footnote.monospacedDigit())
@@ -208,7 +208,7 @@ struct TorrentView: View {
                     Button(selected.count == files.count ? "全不选" : "全选") {
                         selected = selected.count == files.count ? [] : Set(files.map(\.id))
                     }
-                    .font(.footnote.weight(.medium))
+                    .font(.footnote.weight(.regular))
                 }
             }
             LazyVStack(spacing: 0) {

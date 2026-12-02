@@ -48,6 +48,26 @@ final class AppSettings {
     var liveActivity: Bool {
         didSet { defaults.set(liveActivity, forKey: "liveActivity") }
     }
+    /// 触控振动（默认开）
+    var touchHapticEnabled: Bool {
+        didSet { defaults.set(touchHapticEnabled, forKey: TouchFeedback.hapticEnabledKey) }
+    }
+    /// 触控音效（默认开）
+    var touchSoundEnabled: Bool {
+        didSet { defaults.set(touchSoundEnabled, forKey: TouchFeedback.soundEnabledKey) }
+    }
+    /// 振动强度 0 轻 / 1 中 / 2 重（默认中）
+    var touchHapticLevel: Int {
+        didSet { defaults.set(min(2, max(0, touchHapticLevel)), forKey: TouchFeedback.hapticLevelKey) }
+    }
+    /// 触控音效名（TouchSound rawValue，默认 click）
+    var touchSoundName: String {
+        didSet { defaults.set(touchSoundName, forKey: TouchFeedback.soundNameKey) }
+    }
+    /// 触控音量 0...1（默认 1）
+    var touchSoundVolume: Double {
+        didSet { defaults.set(min(1, max(0, touchSoundVolume)), forKey: TouchFeedback.soundVolumeKey) }
+    }
     /// 应用不在前台时，下载完成 / 失败发本地通知
     var notifyOnFinish: Bool {
         didSet {
@@ -149,6 +169,11 @@ final class AppSettings {
             "directFirst": true,
             "autoCheckUpdates": true,
             "liveActivity": true,
+            "touchHapticEnabled": true,
+            "touchSoundEnabled": true,
+            "touchHapticLevel": 1,
+            "touchSoundName": "click",
+            "touchSoundVolume": 1.0,
             "useExtraTrackers": true,
             "proxyPort": 7890
         ])
@@ -162,6 +187,11 @@ final class AppSettings {
         autoSaveToPhotos = defaults.bool(forKey: "autoSaveToPhotos")
         notifyOnFinish = defaults.bool(forKey: "notifyOnFinish")
         liveActivity = defaults.bool(forKey: "liveActivity")
+        touchHapticEnabled = defaults.object(forKey: TouchFeedback.hapticEnabledKey) as? Bool ?? true
+        touchSoundEnabled = defaults.object(forKey: TouchFeedback.soundEnabledKey) as? Bool ?? true
+        touchHapticLevel = min(2, max(0, defaults.object(forKey: TouchFeedback.hapticLevelKey) as? Int ?? 1))
+        touchSoundName = defaults.string(forKey: TouchFeedback.soundNameKey) ?? TouchSound.click.rawValue
+        touchSoundVolume = min(1, max(0, defaults.object(forKey: TouchFeedback.soundVolumeKey) as? Double ?? 1.0))
         acceptedNotice = defaults.bool(forKey: "acceptedNotice")
         multiAccountDownload = defaults.bool(forKey: "multiAccountDownload")
         allowCommandService = defaults.bool(forKey: "allowCommandService")

@@ -5,7 +5,7 @@ import Observation
 import SwiftUI
 import UIKit
 
-enum AppTab: Hashable { case resolve, downloads, upload, me }
+enum AppTab: Hashable { case resolve, downloads, me }
 
 struct Toast: Identifiable, Equatable {
     let id = UUID()
@@ -74,6 +74,7 @@ final class AppModel {
         fonts = FontLibrary.shared
         fonts.loadImported()
         FontLibrary.installGlobalFontOverride()
+        TouchFeedback.shared.install()
         #if DEBUG
         // 截图模式：演示账号已读进内存，从钥匙串删掉（正常启动时无操作）
         if demo != nil { ScreenshotMode.accountsLoaded() }

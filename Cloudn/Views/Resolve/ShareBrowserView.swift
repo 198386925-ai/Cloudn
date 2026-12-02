@@ -201,7 +201,7 @@ struct ShareBrowserView: View {
     private func crumbChip(_ title: String, current: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.footnote.weight(current ? .semibold : .regular))
+                .font(.footnote.weight(.regular))
                 .lineLimit(1)
                 .frame(maxWidth: 180)
                 .padding(.horizontal, 12)
@@ -419,7 +419,7 @@ struct ShareBrowserView: View {
                 }
                 .disabled(visible.isEmpty)
                 Button("完成") { model.selecting = false; model.selection = [] }
-                    .fontWeight(.semibold)
+                    .fontWeight(.regular)
             } else {
                 Button { model.toggleBookmark() } label: {
                     Image(icon: .star).foregroundStyle(model.isBookmarked ? AnyShapeStyle(.tint) : AnyShapeStyle(Color.ink))
@@ -451,7 +451,7 @@ struct ShareBrowserView: View {
         if let batch = model.batch {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Text(batch.total == 0 ? "正在读取文件夹…" : "正在获取直链").font(.footnote.weight(.medium))
+                    Text(batch.total == 0 ? "正在读取文件夹…" : "正在获取直链").font(.footnote.weight(.regular))
                     Spacer()
                     if batch.total > 0 { Text("\(batch.done) / \(batch.total)").font(.figuresSmall) }
                 }
@@ -470,7 +470,7 @@ struct ShareBrowserView: View {
             // 辅助字号下：已选数量在上、两个按钮在下，各占一半宽
             AdaptiveStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(chosen.isEmpty ? "未选择" : "已选 \(chosen.count) 项").font(.subheadline.weight(.semibold))
+                    Text(chosen.isEmpty ? "未选择" : "已选 \(chosen.count) 项").font(.subheadline.weight(.regular))
                     Text(selectionDetail(chosen)).font(.figuresSmall).foregroundStyle(Color.ink3)
                 }
                 .foregroundStyle(Color.ink)

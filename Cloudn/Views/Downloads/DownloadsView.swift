@@ -7,6 +7,8 @@ struct DownloadsView: View {
     @Environment(AppModel.self) private var app
     @State private var filter: Filter = .all
     @State private var previewURL: URL?
+    /// 点上传卡片后 push 上传页
+    @State private var showUpload = false
     @State private var selecting = false
     /// 要导出到「文件」App 的文件（非空时弹出系统导出界面）
     @State private var exportURLs: [URL] = []
@@ -194,6 +196,8 @@ struct DownloadsView: View {
     var body: some View {
         NavigationStack {
             List {
+                entryCards
+                    .plainListRow(top: 4, bottom: 6)
                 if !app.downloads.items.isEmpty {
                     SummaryCard(items: app.downloads.items, sampler: speed)
                         .plainListRow(top: 4, bottom: 6)
@@ -231,6 +235,7 @@ struct DownloadsView: View {
             .readableWidth()
             .background(Color.paper)
             .navigationTitle("下载")
+            .navigationDestination(isPresented: $showUpload) { UploadView().navigationTitle("上传文件") }
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     if selecting {
@@ -241,7 +246,7 @@ struct DownloadsView: View {
                             if allOn { selection.subtract(visible) } else { selection.formUnion(visible) }
                         }
                         .disabled(visible.isEmpty)
-                        Button("完成") { withAnimation(.snappy(duration: 0.25)) { selecting = false; selection = [] } }.fontWeight(.semibold)
+                        Button("完成") { withAnimation(.snappy(duration: 0.25)) { selecting = false; selection = [] } }.fontWeight(.regular)
                     } else {
                         Menu {
                             Button { withAnimation(.snappy(duration: 0.25)) { selecting = true } } label: { Label("选择", glyph: .checkCircle) }
@@ -287,6 +292,52 @@ struct DownloadsView: View {
         }
     }
 
+    /// 顶部两个入口卡片：下载（当前页）与上传（点按跳到上传页）
+    private var entryCards: some View {
+        HStack(spacing: 10) {
+            entryCard(icon: .download, title: "下载",
+                      subtitle: entrySubtitle(active: app.downloads.activeCount, total: app.downloads.items.count),
+                      selected: true)
+            Button { showUpload = true } label: {
+                entryCard(icon: .arrowUp, title: "上传",
+                          subtitle: entrySubtitle(active: app.uploads.activeCount, total: app.uploads.items.count),
+                          selected: false)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("上传，前往上传页")
+        }
+    }
+
+    private func entrySubtitle(active: Int, total: Int) -> String {
+        if active > 0 { return "\(active) 个进行中" }
+        if total > 0 { return "共 \(total) 个" }
+        return "暂无任务"
+    }
+
+    private func entryCard(icon: Icon, title: String, subtitle: String, selected: Bool) -> some View {
+        HStack(spacing: 12) {
+            Image(icon: icon)
+                .font(.system(size: 18, weight: .regular))
+                .foregroundStyle(selected ? Color.paper : Color.ink2)
+                .frame(width: 40, height: 40)
+                .background(selected ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(Color.fillMuted),
+                            in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.subheadline).foregroundStyle(Color.ink)
+                Text(subtitle).font(.caption).foregroundStyle(Color.ink3)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(selected ? Color.accentColor : Color.hairline, lineWidth: selected ? 1.5 : 1)
+        }
+        .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
     /// 多选时底部的浮动操作条
     private var selectionBar: some View {
         let chosen = app.downloads.items.filter { selection.contains($0.id) }
@@ -294,7 +345,7 @@ struct DownloadsView: View {
         let canResume = chosen.contains { $0.status == .paused || $0.status == .failed }
         return HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(chosen.isEmpty ? "未选择" : "已选 \(chosen.count) 项").font(.subheadline.weight(.semibold)).foregroundStyle(Color.ink)
+                Text(chosen.isEmpty ? "未选择" : "已选 \(chosen.count) 项").font(.subheadline.weight(.regular)).foregroundStyle(Color.ink)
                     .contentTransition(.numericText())
                 let size = chosen.reduce(Int64(0)) { $0 + max(0, $1.totalBytes) }
                 if size > 0 { Text(ByteFormat.string(size)).font(.figuresSmall).foregroundStyle(Color.ink3) }
@@ -323,7 +374,7 @@ struct DownloadsView: View {
                 Button("仅删除记录") { removeSelected(deleteFiles: false) }
             } label: {
                 HStack(spacing: 6) { Image(icon: .trash); Text("删除") }
-                    .font(.subheadline.weight(.semibold))
+                    .font(.subheadline.weight(.regular))
                     .foregroundStyle(Color.surface)
                     .padding(.horizontal, 16)
                     .frame(height: 40)
@@ -626,7 +677,7 @@ private struct SummaryCard: View {
                     Spacer()
                     VStack(alignment: .trailing, spacing: 2) {
                         let eta = speed > 0 && total > received ? Humanize.eta(Double(total - received) / speed) : ""
-                        Text(eta.isEmpty ? "\(active.count) 个进行中" : eta).font(.subheadline.weight(.medium)).foregroundStyle(Color.ink)
+                        Text(eta.isEmpty ? "\(active.count) 个进行中" : eta).font(.subheadline.weight(.regular)).foregroundStyle(Color.ink)
                         if !eta.isEmpty { Text("\(active.count) 个进行中").font(.caption).foregroundStyle(Color.ink3) }
                     }
                 }
@@ -708,7 +759,7 @@ private struct GroupHeader: View {
         HStack(spacing: 12) {
             FileIcon(name: title, isDirectory: true)
             VStack(alignment: .leading, spacing: 6) {
-                Text(title).font(.subheadline.weight(.medium)).foregroundStyle(Color.ink).lineLimit(1)
+                Text(title).font(.subheadline.weight(.regular)).foregroundStyle(Color.ink).lineLimit(1)
                 if done < items.count {
                     ProgressLine(value: total > 0 ? min(1, Double(received) / Double(total)) : Double(done) / Double(max(1, items.count)))
                 }
@@ -752,7 +803,7 @@ struct DownloadRow: View {
                 Text(item.displayName)
                     .lineLimit(2)
                     .truncationMode(.middle)
-                    .font(.subheadline.weight(.medium))
+                    .font(.subheadline.weight(.regular))
                     .foregroundStyle(Color.ink)
                 if item.status != .completed {
                     if let fraction = item.fraction {
@@ -764,7 +815,7 @@ struct DownloadRow: View {
                 // 辅助字号下状态、来源、大小各占一行
                 AdaptiveStack(spacing: typeSize.isAccessibilitySize ? 2 : 6) {
                     Text(statusText).foregroundStyle(statusColor)
-                        .fontWeight(isTransferring ? .medium : nil)
+                        .fontWeight(.regular)
                         .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
                         .minimumScaleFactor(0.85)
                         .layoutPriority(1)
@@ -796,7 +847,7 @@ struct DownloadRow: View {
                             IconView(save.toPhotos ? .image : .folder, size: 14)
                             Text("保存")
                         }
-                        .font(.footnote.weight(.medium))
+                        .font(.footnote.weight(.regular))
                         .foregroundStyle(Color.ink)
                         .padding(.horizontal, 12)
                         .frame(minHeight: 32)

@@ -40,6 +40,9 @@ struct AccountsView: View {
             : PlatformLayout.defaultPinned(allDrives, drives: true, hidden: app.settings.hiddenDrives, hasAccount: hasAccount)
     }
 
+    /// 未显示的网盘数（顶栏排序按钮上的小红数字）
+    private var hiddenDrivesCount: Int { allDrives.count - shownDrives.count }
+
     private var shownVideos: [AccountKind] {
         videoPinnedSet ? videoKinds.filter { PlatformLayout.split(videoPinned).contains($0.rawValue) }
             : PlatformLayout.defaultPinned(videoKinds, drives: false, hidden: [], hasAccount: hasAccount)
@@ -67,7 +70,6 @@ struct AccountsView: View {
                         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: typeSize.isAccessibilitySize ? 1 : 2),
                                   spacing: 10) {
                             ForEach(shownDrives) { driveTile($0) }
-                            moreTile(hidden: allDrives.count - shownDrives.count)
                         }
                         .animation(.snappy, value: shownDrives)
                     }
@@ -118,10 +120,27 @@ struct AccountsView: View {
             .task(id: accountsKey) { await refreshStatus() }
             .navigationTitle("我的")
             .toolbar {
-                // 平台多了列表很长：设置放到右上角，不用滑到底
-                ToolbarItem(placement: .primaryAction) {
+                // 排序与显示放顶栏右上角（最右），设置在其左侧
+                ToolbarItemGroup(placement: .primaryAction) {
                     NavigationLink { SettingsView() } label: { IconView(.gear, size: 18).foregroundStyle(Color.ink) }
                         .accessibilityLabel("设置")
+                    Button { layoutGroup = .drives } label: {
+                        Image(systemName: "arrow.up.arrow.down")
+                            .font(.system(size: 16, weight: .regular))
+                            .foregroundStyle(Color.ink)
+                            .overlay(alignment: .topTrailing) {
+                                if hiddenDrivesCount > 0 {
+                                    Text("\(hiddenDrivesCount)")
+                                        .font(.system(size: 9, weight: .regular))
+                                        .foregroundStyle(Color.paper)
+                                        .padding(.horizontal, 4)
+                                        .frame(minHeight: 14)
+                                        .background(Color.red, in: Capsule())
+                                        .offset(x: 8, y: -8)
+                                }
+                            }
+                    }
+                    .accessibilityLabel(hiddenDrivesCount > 0 ? "排序与显示，\(hiddenDrivesCount) 个网盘未显示" : "排序与显示")
                 }
             }
             .sheet(item: $layoutGroup) { PlatformLayoutView(group: $0) }
@@ -181,7 +200,7 @@ struct AccountsView: View {
                 HStack(spacing: 10) {
                     PlatformTile(mark: .account(kind), size: 34, dimmed: account == nil)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(kind.displayName).font(.subheadline.weight(.semibold)).foregroundStyle(Color.ink).lineLimit(1)
+                        Text(kind.displayName).font(.subheadline.weight(.regular)).foregroundStyle(Color.ink).lineLimit(1)
                         if account != nil, expired {
                             Text("登录已失效，点按重新登录").font(.caption).foregroundStyle(Color.clayInk).lineLimit(1)
                         } else if let account {
@@ -232,7 +251,7 @@ struct AccountsView: View {
         return HStack(spacing: 12) {
             PlatformTile(mark: .account(kind), size: 32, dimmed: account == nil)
             VStack(alignment: .leading, spacing: 2) {
-                Text(kind.displayName).font(.subheadline.weight(.medium)).foregroundStyle(Color.ink)
+                Text(kind.displayName).font(.subheadline.weight(.regular)).foregroundStyle(Color.ink)
                 let expired = app.accounts.isExpired(kind)
                 Text(account.map { expired ? "登录已失效 · \($0.nickname)" : "已登录 · \($0.nickname)" } ?? kind.benefit)
                     .font(.caption)
@@ -256,6 +275,8 @@ struct AccountsView: View {
                 .accessibilityLabel("\(kind.displayName)账号操作")
             }
         }
+        // 内容区固定 44 高：已登录（更多图标 44）和未登录（登录胶囊 30）的行高统一
+        .frame(height: 44)
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .modifier(LogoutDialog(kind: kind, logoutKind: $logoutKind))
@@ -266,7 +287,7 @@ struct AccountsView: View {
     /// 一个账号都没登录时：说清不登录也能用，登录了能多做什么
     private var loginIntro: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("不登录也能解析大部分公开链接").font(.subheadline.weight(.semibold)).foregroundStyle(Color.ink)
+            Text("不登录也能解析大部分公开链接").font(.subheadline.weight(.regular)).foregroundStyle(Color.ink)
             Text("登录网盘后可下载大文件、转存到自己的网盘；登录视频平台可获取更高清晰度和需要登录才能看的内容。凭据只保存在本机。")
                 .font(.footnote)
                 .foregroundStyle(Color.ink2)
@@ -278,44 +299,16 @@ struct AccountsView: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// 网格末尾的「更多网盘」：横向，与旁边的网盘卡片同高（不再用 minHeight 撑高整行）
-    private func moreTile(hidden: Int) -> some View {
-        Button { layoutGroup = .drives } label: {
-            HStack(spacing: 10) {
-                Image(systemName: hidden > 0 ? "plus" : "arrow.up.arrow.down")
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(Color.ink2)
-                    .frame(width: 34, height: 34)
-                    .background(Color.fillMuted, in: Circle())
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(hidden > 0 ? "更多网盘" : "排序与显示").font(.subheadline.weight(.medium)).foregroundStyle(Color.ink2).lineLimit(1)
-                    if hidden > 0 {
-                        Text("\(hidden) 个未显示").font(.caption).foregroundStyle(Color.ink3).lineLimit(1)
-                    }
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .overlay {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(Color.hairline, style: StrokeStyle(lineWidth: 1.2, dash: [5, 4]))
-            }
-            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        }
-        .buttonStyle(.plain)
-    }
-
     /// 视频平台卡片的最后一行：「更多视频平台」
     private func moreVideosRow(hidden: Int) -> some View {
         Button { layoutGroup = .videos } label: {
             HStack(spacing: 12) {
                 Image(systemName: hidden > 0 ? "plus" : "arrow.up.arrow.down")
-                    .font(.system(size: 14, weight: .medium))
+                    .font(.system(size: 14, weight: .regular))
                     .foregroundStyle(Color.ink2)
                     .frame(width: 32, height: 32)
                     .background(Color.fillMuted, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                Text(hidden > 0 ? "更多视频平台" : "排序与显示").font(.subheadline.weight(.medium)).foregroundStyle(Color.ink2)
+                Text(hidden > 0 ? "更多视频平台" : "排序与显示").font(.subheadline.weight(.regular)).foregroundStyle(Color.ink2)
                 Spacer(minLength: 0)
                 if hidden > 0 { Text("\(hidden) 个未显示").font(.caption).foregroundStyle(Color.ink3) }
                 IconView(.chevronRight, size: 12).foregroundStyle(Color.ink3)

@@ -48,7 +48,7 @@ struct WebLoginView: View {
                                         app.show("已复制排查信息，可以粘贴发给开发者")
                                     }
                                 }
-                                .font(.footnote.weight(.medium))
+                                .font(.footnote.weight(.regular))
                             }
                             .padding(24)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)

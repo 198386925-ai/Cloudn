@@ -115,7 +115,7 @@ struct PlatformLayoutView: View {
             PlatformTile(mark: .account(kind), size: 32, dimmed: !on)
             VStack(alignment: .leading, spacing: 2) {
                 Text(kind.displayName)
-                    .font(.subheadline.weight(.semibold))
+                    .font(.subheadline.weight(.regular))
                     .foregroundStyle(on ? Color.ink : Color.ink2)
                 Group {
                     if let account {

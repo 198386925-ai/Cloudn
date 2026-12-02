@@ -62,7 +62,7 @@ struct GitHubAccountView: View {
                     GitHubRepoView(owner: repo.owner.isEmpty ? owner : repo.owner, repo: repo.name, subPath: nil)
                 } label: {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(repo.name).font(.body.weight(.medium)).foregroundStyle(Color.ink)
+                        Text(repo.name).font(.body.weight(.regular)).foregroundStyle(Color.ink)
                         if !repo.description.isEmpty {
                             Text(repo.description).font(.caption).foregroundStyle(Color.ink2).lineLimit(2)
                         }
@@ -325,7 +325,7 @@ struct GitHubReleasesView: View {
                     HStack(spacing: 8) {
                         Text(release.name).font(.serif(16, relativeTo: .headline)).foregroundStyle(Color.ink).textCase(nil)
                         if release.isPrerelease {
-                            Text("预发布").font(.caption2.weight(.medium)).foregroundStyle(Color.clayInk)
+                            Text("预发布").font(.caption2.weight(.regular)).foregroundStyle(Color.clayInk)
                                 .padding(.horizontal, 6).padding(.vertical, 2)
                                 .background(Color.claySoft, in: Capsule())
                         }

@@ -78,8 +78,6 @@ struct AppTabView<Resolve: View, Me: View>: View {
                 Tab(value: AppTab.resolve) { resolve } label: { resolveLabel }
                 Tab(value: AppTab.downloads) { DownloadsView() } label: { downloadsLabel }
                     .badge(model.downloads.activeCount)
-                Tab(value: AppTab.upload) { UploadView() } label: { uploadLabel }
-                    .badge(model.uploads.activeCount)
                 Tab(value: AppTab.me) { me } label: { meLabel }
             }
             .tabViewStyle(.sidebarAdaptable)
@@ -92,10 +90,6 @@ struct AppTabView<Resolve: View, Me: View>: View {
                     .tabItem { downloadsLabel }
                     .badge(model.downloads.activeCount)
                     .tag(AppTab.downloads)
-                UploadView()
-                    .tabItem { uploadLabel }
-                    .badge(model.uploads.activeCount)
-                    .tag(AppTab.upload)
                 me
                     .tabItem { meLabel }
                     .tag(AppTab.me)
@@ -105,7 +99,6 @@ struct AppTabView<Resolve: View, Me: View>: View {
 
     private var resolveLabel: some View { Label { Text("解析") } icon: { Image(icon: .link) } }
     private var downloadsLabel: some View { Label { Text("下载") } icon: { Image(icon: .download) } }
-    private var uploadLabel: some View { Label { Text("上传") } icon: { Image(icon: .arrowUp) } }
     private var meLabel: some View { Label { Text("我的") } icon: { Image(icon: .user) } }
 }
 
@@ -168,7 +161,7 @@ private struct NoticeRow: View {
                 .frame(width: 22)
                 .padding(.top, 1)
             VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Color.ink)
+                Text(title).font(.subheadline.weight(.regular)).foregroundStyle(Color.ink)
                 Text(text)
                     .font(.footnote)
                     .foregroundStyle(Color.ink2)

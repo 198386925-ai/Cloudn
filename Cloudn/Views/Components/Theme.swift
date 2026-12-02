@@ -66,7 +66,7 @@ extension Font {
 }
 
 enum Typeface {
-    static let serifName = "NotoSerifSC-SemiBold"
+    static let serifName = "NotoSerifSC-Regular"
 
     /// 导航栏标题也用衬线
     static func applyNavigationBarFonts() {
@@ -302,7 +302,7 @@ struct SectionLabel: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
-            Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Color.ink)
+            Text(title).font(.subheadline.weight(.regular)).foregroundStyle(Color.ink)
             Spacer()
             if let trailing { Text(trailing).font(.caption).foregroundStyle(Color.ink2) }
         }
@@ -320,7 +320,7 @@ struct PillButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.body.weight(kind == .secondary ? .medium : .semibold))
+            .font(.body.weight(.regular))
             .padding(.horizontal, 20)
             .frame(minHeight: height)
             .modifier(OnAccentForeground(fallback: kind == .secondary ? Color.ink : (kind == .dark ? Color.paper : nil)))
@@ -379,8 +379,7 @@ struct OnAccentForeground: ViewModifier {
     }
 }
 
-/// 文字按钮（分组标题旁的「全部」「清空」「多选」等）：强调色文字。
-/// 强调色和正文墨色几乎一样时（墨黑主题）加粗，免得和普通文字分不开
+/// 文字按钮（分组标题旁的「全部」「清空」「多选」等）：强调色文字，全常规不加粗
 struct TextLinkButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         TextLinkLabel(configuration: configuration)
@@ -389,29 +388,13 @@ struct TextLinkButtonStyle: ButtonStyle {
 
 private struct TextLinkLabel: View {
     let configuration: ButtonStyleConfiguration
-    @Environment(\.accentTint) private var accentTint
-    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
         configuration.label
             .foregroundStyle(.tint)
-            .bold(Self.looksLikeInk(accentTint, dark: colorScheme == .dark))
             .expandedHitArea(12, horizontal: 8)
             .opacity(configuration.isPressed ? 0.5 : (isEnabled ? 1 : 0.45))
-    }
-
-    /// 强调色与正文墨色对比不到 1.6:1
-    static func looksLikeInk(_ accent: UIColor, dark: Bool) -> Bool {
-        let traits = UITraitCollection(userInterfaceStyle: dark ? .dark : .light)
-        func luminance(_ color: UIColor) -> CGFloat {
-            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
-            color.resolvedColor(with: traits).getRed(&r, green: &g, blue: &b, alpha: &a)
-            func lin(_ c: CGFloat) -> CGFloat { c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
-            return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
-        }
-        let a = luminance(accent), b = luminance(.cloudnInk)
-        return (max(a, b) + 0.05) / (min(a, b) + 0.05) < 1.6
     }
 }
 

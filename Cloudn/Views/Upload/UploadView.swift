@@ -5,7 +5,8 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// 上传：先选一个已登录且支持上传的网盘，再选目标文件夹（默认根目录），
-/// 再选文件 / 照片或视频上传；下面是上传队列（进度、可取消、可重试）
+/// 再选文件 / 照片或视频上传；下面是上传队列（进度、可取消、可重试）。
+/// 本身不带 NavigationStack，由下载页的上传卡片 push 进来（标题在 push 处设）。
 struct UploadView: View {
     @Environment(AppModel.self) private var app
     /// 手动选的网盘；没选或已不可用时退到列表里的第一个
@@ -49,21 +50,18 @@ struct UploadView: View {
     private var queue: [UploadStore.Item] { app.uploads.items }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
-                    targetSection
-                    actionsSection
-                    if !queue.isEmpty { queueSection }
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
-                .padding(.bottom, 24)
-                .readableWidth()
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                targetSection
+                actionsSection
+                if !queue.isEmpty { queueSection }
             }
-            .background(Color.paper)
-            .navigationTitle("上传文件")
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 24)
+            .readableWidth()
         }
+        .background(Color.paper)
         .documentPicker(isPresented: $importingFiles, types: [.item], multiple: true) { urls in
             guard !urls.isEmpty, let platform = targetPlatform, let folderId = targetFolderId else { return }
             // 选择器交回的是临时副本：上传完删除
@@ -95,7 +93,7 @@ struct UploadView: View {
                             HStack(spacing: 12) {
                                 PlatformTile(mark: .share(platform), size: 34)
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(platform.displayName).font(.subheadline.weight(.medium)).foregroundStyle(Color.ink)
+                                    Text(platform.displayName).font(.subheadline.weight(.regular)).foregroundStyle(Color.ink)
                                     Text(targetFolderTitle).font(.caption).foregroundStyle(Color.ink2)
                                 }
                                 Spacer(minLength: 0)
@@ -121,7 +119,7 @@ struct UploadView: View {
                             .frame(width: 34, height: 34)
                             .background(Color.fillMuted, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("目标文件夹").font(.subheadline.weight(.medium)).foregroundStyle(Color.ink)
+                            Text("目标文件夹").font(.subheadline.weight(.regular)).foregroundStyle(Color.ink)
                             Text(targetFolderTitle).font(.caption).foregroundStyle(Color.ink2).lineLimit(1)
                         }
                         Spacer(minLength: 0)

@@ -67,7 +67,7 @@ struct SaveToDriveView: View {
                                     .disabled(index == path.count - 1)
                             }
                         }
-                        .font(.subheadline.weight(.medium))
+                        .font(.subheadline.weight(.regular))
                         .buttonStyle(.borderless)
                     }
                     .paperRow()

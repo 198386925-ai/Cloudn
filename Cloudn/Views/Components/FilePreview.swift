@@ -148,7 +148,7 @@ struct FilePreviewView: View {
                 .accessibilityLabel("关闭")
             VStack(spacing: 2) {
                 Text(url.lastPathComponent)
-                    .font(.subheadline.weight(.semibold))
+                    .font(.subheadline.weight(.regular))
                     .lineLimit(1)
                     .truncationMode(.middle)
                 if !meta.isEmpty {
@@ -645,7 +645,7 @@ struct RotateButton: View {
             ScreenRotation.set(landscape: landscape)
         } label: {
             Image(systemName: landscape ? "rectangle.portrait.rotate" : "rectangle.landscape.rotate")
-                .font(.system(size: 15, weight: .medium))
+                .font(.system(size: 15, weight: .regular))
         }
         .buttonStyle(PreviewBarButtonStyle(dark: dark))
         .accessibilityLabel(landscape ? "竖屏" : "横屏")
