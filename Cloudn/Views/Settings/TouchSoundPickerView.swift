@@ -4,9 +4,9 @@ import SwiftUI
 /// 触控音效选择：点一个试听一声，打勾的是当前用的
 struct TouchSoundPickerView: View {
     @Environment(AppModel.self) private var app
-    @Bindable var settings = app.settings
 
     var body: some View {
+        @Bindable var settings = app.settings
         List {
             ForEach(TouchSound.allCases) { sound in
                 Button {
